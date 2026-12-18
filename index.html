@@ -1,0 +1,1515 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#f0f2f5" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>⛁我的錢錢⛃</title>
+
+  <link rel="icon" href="icon.png" />
+  <link rel="apple-touch-icon" href="icon.png" />
+
+  <link rel="stylesheet" href="./style.css" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
+  <!-- 引入 PDF.js 用於本地端解鎖並解析證券對帳單 PDF -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+</head>
+<body>
+  <div class="max-w-7xl mx-auto px-4 pt-6">
+    <header class="flex items-center justify-between mb-6">
+      <div class="flex items-center gap-3">
+        <img src="icon.png" alt="logo" class="w-11 h-11 rounded-2xl object-cover" onerror="this.style.display='none'" />
+        <div>
+          <h1 class="text-xl heavy tracking-tight">⛁我的錢錢⛃</h1>
+          <p class="text-xs font-semibold" style="color:var(--text-muted)" id="storageStatus">LocalStorage 自動儲存中</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2">
+        <button id="refreshAssetBtn" onclick="refreshAllAssets()" title="即時現價更新" class="btn w-9 h-9 rounded-full p-0 flex items-center justify-center">
+          <span id="refreshAssetIcon" class="text-base font-black inline-block leading-none">↻</span>
+        </button>
+        <button id="themeBtn" onclick="toggleTheme()" class="btn w-9 h-9 rounded-full p-0 flex items-center justify-center">
+          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2v2"/>
+            <path d="M14.837 16.385a6 6 0 1 1-7.223-7.222c.624-.147.97.66.715 1.248a4 4 0 0 0 5.26 5.259c.589-.255 1.396.09 1.248.715"/>
+            <path d="M16 12a4 4 0 0 0-4-4"/>
+            <path d="m19 5-1.256 1.256"/>
+            <path d="M20 12h2"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- 看板 -->
+    <section id="tab-dashboard" class="tab-content active space-y-4">
+      <div class="grid grid-cols-2 gap-3">
+        <div class="card-dark p-4 sm:p-5 flex flex-col justify-between h-28">
+          <p class="text-sm sm:text-base font-bold opacity-85">淨資產總額</p>
+          <p class="text-xl sm:text-2xl heavy tabular text-right" id="netWorth">$0</p>
+        </div>
+        <div class="card p-4 sm:p-5 flex flex-col justify-between h-28">
+          <p class="text-sm sm:text-base font-bold" style="color:var(--text-muted)">台幣現金總額</p>
+          <p class="text-xl sm:text-2xl heavy tabular text-right" id="totalTwdCash">$0</p>
+        </div>
+        <div class="card p-4 sm:p-5 flex flex-col justify-between h-28">
+          <p class="text-sm sm:text-base font-bold" style="color:var(--text-muted)">現金總額（含外幣現值）</p>
+          <p class="text-xl sm:text-2xl heavy tabular text-right" id="totalCash">$0</p>
+        </div>
+        <div class="card p-4 sm:p-5 flex flex-col justify-between h-28">
+          <p class="text-sm sm:text-base font-bold" style="color:var(--text-muted)">投資總額</p>
+          <p class="text-xl sm:text-2xl heavy tabular text-right" id="totalInvest">$0</p>
+        </div>
+      </div>
+
+      <div class="card p-5">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="bold text-base">帳戶餘額</h2>
+          <button onclick="openAccountEditModal()" class="btn text-xs px-3 py-1.5">調整 / 新增帳戶</button>
+        </div>
+        <div id="accountsOverview" class="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-2"></div>
+      </div>
+
+      <div class="card p-5 space-y-4">
+        <div class="flex items-center justify-between">
+          <h2 class="bold text-base">當月預算控制</h2>
+          <div class="flex items-center gap-2 text-xs font-bold">
+            <span style="color:var(--text-muted)">純日常</span>
+            <div id="budgetToggle" class="toggle" onclick="toggleBudgetMode()"></div>
+            <span style="color:var(--text-muted)">含投資</span>
+          </div>
+        </div>
+
+        <div class="space-y-3">
+          <div>
+            <label class="text-xs font-bold block mb-1.5" style="color:var(--text-muted)">當月總預算</label>
+            <div class="flex items-center gap-2 h-11">
+              <input type="number" id="monthlyBudgetInput" class="input tabular h-full flex-1" />
+              <button onclick="saveMonthlyBudget()" class="btn-primary btn h-full px-5 shrink-0 min-w-[80px] whitespace-nowrap">儲存</button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-3 pt-1">
+            <div class="pill p-3.5 flex flex-col justify-between">
+              <p class="text-xs font-bold" style="color:var(--text-muted)">已花費</p>
+              <p class="text-xl heavy tabular mt-2 text-right" id="monthSpent">$0</p>
+            </div>
+            <div class="pill p-3.5 flex flex-col justify-between">
+              <p class="text-xs font-bold" style="color:var(--text-muted)">剩餘可用</p>
+              <p class="text-xl heavy tabular mt-2 text-right" id="monthRemain">$0</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 本月金流摘要：新增 純日常 / 含投資 開關（收入與支出同步連動） -->
+      <div class="card p-5">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="bold text-base">本月金流摘要</h2>
+          <div class="flex items-center gap-2 text-xs font-bold">
+            <span style="color:var(--text-muted)">純日常</span>
+            <div id="cashflowToggle" class="toggle" onclick="toggleCashflowMode()"></div>
+            <span style="color:var(--text-muted)">含投資</span>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div class="pill p-3.5 text-center">
+            <p class="text-xs font-bold" style="color:var(--text-muted)">本月總收入</p>
+            <p class="text-xl heavy tabular mt-1" id="dashMonthIncome">$0</p>
+          </div>
+          <div class="pill p-3.5 text-center">
+            <p class="text-xs font-bold" style="color:var(--text-muted)">本月總支出</p>
+            <p class="text-xl heavy tabular mt-1" id="dashMonthExpense">$0</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="card p-5 space-y-3" id="titheCardSection">
+        <div class="flex items-center justify-between">
+          <h2 class="bold text-base">什一奉獻管理</h2>
+          <div class="flex items-center gap-2 text-xs font-bold">
+            <span style="color:var(--text-muted)">顯示</span>
+            <div id="titheToggle" class="toggle on" onclick="toggleTitheDisplay()"></div>
+          </div>
+        </div>
+        <div id="titheBody" class="space-y-3">
+          <div class="grid grid-cols-3 gap-2">
+            <div class="pill p-3 text-center">
+              <p class="text-xs font-bold" style="color:var(--text-muted)">應提撥 (10%)</p>
+              <p class="text-base heavy tabular mt-0.5" id="titheShould">$0</p>
+            </div>
+            <div class="pill p-3 text-center">
+              <p class="text-xs font-bold" style="color:var(--text-muted)">已奉獻</p>
+              <p class="text-base heavy tabular mt-0.5" id="titheDone">$0</p>
+            </div>
+            <div class="pill p-3 text-center">
+              <p class="text-xs font-bold" style="color:var(--text-muted)">待奉獻池</p>
+              <p class="text-base heavy tabular mt-0.5" id="tithePool">$0</p>
+            </div>
+          </div>
+          <div class="flex gap-2">
+            <input type="number" id="titheDonateAmount" class="input tabular flex-1" />
+            <button onclick="recordTitheDonation()" class="btn-primary btn px-4 shrink-0 whitespace-nowrap">記錄奉獻</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 記帳 -->
+    <section id="tab-transactions" class="tab-content space-y-4">
+      <div class="card p-5">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="bold text-base">新增帳務</h2>
+          <button onclick="openScanModal()" class="btn text-xs px-3 py-1.5 flex items-center gap-1">
+            <span>📷</span> 鏡頭掃碼
+          </button>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+          <div>
+            <label class="text-xs font-bold" style="color:var(--text-muted)">日期</label>
+            <div class="relative mt-1 flex items-center">
+              <input type="text" id="txDateText" class="input tabular pr-10" onchange="syncDateFromText(this.value)" />
+              <input type="date" id="txDateNative" class="absolute inset-y-0 right-0 opacity-0 w-11 h-full cursor-pointer z-10" onclick="try{this.showPicker()}catch(e){}" onchange="syncDateFromNative(this.value)" />
+              <div class="absolute right-3 pointer-events-none flex items-center justify-center" style="color:var(--text-muted)">
+                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect width="18" height="18" x="3" y="4" rx="2" ry="2"/>
+                  <line x1="16" x2="16" y1="2" x2="6"/>
+                  <line x1="8" x2="8" y1="2" x2="6"/>
+                  <line x1="3" x2="21" y1="10" y2="10"/>
+                </svg>
+              </div>
+            </div>
+          </div>
+          <div>
+            <label class="text-xs font-bold" style="color:var(--text-muted)">項目名稱</label>
+            <input type="text" id="txName" class="input mt-1" />
+          </div>
+          <div>
+            <label class="text-xs font-bold" style="color:var(--text-muted)">金額（支援 -168+125）</label>
+            <input type="text" id="txAmount" class="input mt-1 tabular" />
+          </div>
+          <div>
+            <label class="text-xs font-bold" style="color:var(--text-muted)">分類</label>
+            <select id="txCategory" class="input mt-1" onchange="onCategoryChange()">
+              <option value="食">食</option><option value="衣">衣</option><option value="住">住</option>
+              <option value="行">行</option><option value="育">育</option><option value="樂">樂</option>
+              <option value="醫">醫</option><option value="美">美</option><option value="稅">稅</option>
+              <option value="保">保</option><option value="禮">禮</option><option value="雜">雜</option>
+              <option value="轉帳/換匯">轉帳/換匯</option>
+              <option value="投">投</option><option value="息">息</option><option value="折">折</option>
+              <option value="收">收（案件/薪水）</option><option value="什一">什一</option>
+            </select>
+          </div>
+          <div>
+            <label id="txAccountLabel" class="text-xs font-bold" style="color:var(--text-muted)">帳戶</label>
+            <select id="txAccount" class="input mt-1"></select>
+          </div>
+          <!-- 新增：雙邊連動轉帳的「轉入帳戶」選單（僅在分類為 轉帳/換匯 時顯示） -->
+          <div id="txToAccountWrap" class="hidden">
+            <label class="text-xs font-bold" style="color:var(--text-muted)">轉入帳戶（選填，留空則為單邊紀錄）</label>
+            <select id="txToAccount" class="input mt-1"><option value="">不指定（單邊）</option></select>
+          </div>
+          <div>
+            <label class="text-xs font-bold" style="color:var(--text-muted)">所屬專案（選填）</label>
+            <select id="txProject" class="input mt-1"><option value="">日常消費（無專案）</option></select>
+          </div>
+          <div>
+            <label class="text-xs font-bold" style="color:var(--text-muted)">信封（選填）</label>
+            <select id="txEnvelope" class="input mt-1"><option value="">不指定</option></select>
+          </div>
+          <div class="flex items-center gap-4 pt-3">
+            <label class="flex items-center gap-1.5 text-xs font-bold cursor-pointer">
+              <input type="radio" name="txNecessary" value="necessary" checked /> 必要
+            </label>
+            <label class="flex items-center gap-1.5 text-xs font-bold cursor-pointer">
+              <input type="radio" name="txNecessary" value="non" /> 非必要
+            </label>
+          </div>
+
+          <div>
+            <label class="text-xs font-bold" style="color:var(--text-muted)">📸 單據 / 收據拍照備忘（選填）</label>
+            <div class="flex items-center justify-between border border-zinc-200 dark:border-zinc-800 rounded-xl px-3 py-2 mt-1 bg-[var(--bg)]">
+              <span id="txReceiptFileName" class="text-xs font-semibold truncate max-w-[180px]" style="color:var(--text-muted)">未選擇任何檔案</span>
+              <label class="btn text-xs px-3 py-1 cursor-pointer shrink-0 ml-2">
+                選擇檔案
+                <input type="file" id="txReceiptInput" accept="image/*" class="hidden" onchange="handleReceiptFileSelect(this, 'txReceiptFileName')" />
+              </label>
+            </div>
+          </div>
+
+          <div class="sm:col-span-2 md:col-span-3">
+            <label class="text-xs font-bold" style="color:var(--text-muted)">備忘註記</label>
+            <input type="text" id="txNote" class="input mt-1" />
+          </div>
+        </div>
+        <button onclick="addTransaction()" class="btn-primary btn w-full mt-4 py-3">新增帳務</button>
+      </div>
+
+      <!-- 帳務明細 -->
+      <div class="card p-5">
+        <div class="flex items-center justify-between mb-3 flex-wrap gap-2">
+          <h2 class="bold text-base">帳務明細</h2>
+          <div class="flex items-center gap-2">
+            <div class="btn-capsule-group">
+              <button id="txRange_month" onclick="setTxFilterRange('month')" class="btn-capsule-item active">本月</button>
+              <button id="txRange_all" onclick="setTxFilterRange('all')" class="btn-capsule-item">全部</button>
+            </div>
+            <div class="btn-capsule-group">
+              <button id="txView_card" onclick="setTxViewMode('card')" class="btn-capsule-item active">卡片</button>
+              <button id="txView_table" onclick="setTxViewMode('table')" class="btn-capsule-item">表格</button>
+            </div>
+            <button onclick="resetTxFilters()" class="btn text-xs px-3 py-1.5 whitespace-nowrap">重置</button>
+          </div>
+        </div>
+
+        <div class="space-y-2 mb-3">
+          <div class="flex items-center gap-2">
+            <input type="date" id="filterDateFrom" class="input text-xs flex-1" onchange="onManualTxDateChange()" />
+            <span class="text-xs font-bold" style="color:var(--text-muted)">至</span>
+            <input type="date" id="filterDateTo" class="input text-xs flex-1" onchange="onManualTxDateChange()" />
+          </div>
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <select id="filterCategory" class="input text-xs" onchange="renderTransactions()">
+              <option value="">全部分類</option>
+              <option value="食">食</option><option value="衣">衣</option><option value="住">住</option>
+              <option value="行">行</option><option value="育">育</option><option value="樂">樂</option>
+              <option value="醫">醫</option><option value="美">美</option><option value="稅">稅</option>
+              <option value="保">保</option><option value="禮">禮</option><option value="雜">雜</option>
+              <option value="轉帳/換匯">轉帳/換匯</option>
+              <option value="投">投</option><option value="息">息</option><option value="折">折</option>
+              <option value="收">收</option><option value="什一">什一</option>
+            </select>
+            <select id="filterAccount" class="input text-xs" onchange="renderTransactions()"><option value="">全部帳戶</option></select>
+            <select id="filterNecessary" class="input text-xs" onchange="renderTransactions()">
+              <option value="">全部標籤</option>
+              <option value="necessary">必要</option>
+              <option value="non">非必要</option>
+            </select>
+            <input type="text" id="filterKeyword" class="input text-xs" placeholder="搜尋明細..." oninput="renderTransactions()" />
+          </div>
+        </div>
+        
+        <div class="flex items-center justify-between flex-wrap gap-2 mb-3">
+          <div class="text-xs bold">小計：<span id="txSubtotal" class="tabular heavy text-sm">$0</span></div>
+          <div class="btn-capsule-group">
+            <button id="txSub_daily" onclick="setTxSubtotalMode(false)" class="btn-capsule-item active">純日常</button>
+            <button id="txSub_invest" onclick="setTxSubtotalMode(true)" class="btn-capsule-item">含投資</button>
+          </div>
+        </div>
+
+        <div id="txTableView" class="hidden overflow-x-auto">
+          <table class="w-full">
+            <thead>
+              <tr class="whitespace-nowrap">
+                <th class="w-20 cursor-pointer hover:opacity-80" onclick="toggleTxDateSort()" title="點擊切換升降序">
+                  <span id="txSortArrow" class="text-sm">▼</span> 日期
+                </th>
+                <th class="min-w-[140px]">項目名稱</th>
+                <th class="w-24 text-right">金額</th>
+                <th class="w-16">分類</th>
+                <th class="w-20">帳戶</th>
+                <th class="w-16">標籤</th>
+                <th class="w-28">信封/專案</th>
+                <th class="w-16 text-center">單據</th>
+                <th class="min-w-[100px]">備註</th>
+                <th class="w-20 text-center">操作</th>
+              </tr>
+            </thead>
+            <tbody id="txTableBody"></tbody>
+          </table>
+        </div>
+
+        <div id="txCardView" class="space-y-2.5 max-h-[600px] overflow-y-auto"></div>
+      </div>
+    </section>
+
+    <!-- 投資 -->
+    <section id="tab-investments" class="tab-content space-y-4">
+      <div class="card p-5 space-y-3" id="dividendGoalSection">
+        <div class="flex items-center justify-between">
+          <h2 class="bold text-base">月領股息目標進度</h2>
+          <div class="flex items-center gap-2">
+            <button onclick="promptDividendGoal()" class="text-xs px-2.5 py-1 rounded-full border border-zinc-200 dark:border-zinc-800 font-bold">設定目標</button>
+            <div id="dividendToggle" class="toggle on" onclick="toggleDividendDisplay()"></div>
+          </div>
+        </div>
+        <div id="dividendBody" class="space-y-2">
+          <div class="flex justify-between text-xs font-semibold">
+            <span>預估月領：<strong class="tabular heavy text-sm" id="estMonthlyDividend">$0</strong></span>
+            <span>目標 <span id="dividendTargetDisplay">$10,000</span> · 達成率 <strong id="dividendProgressPct" class="heavy text-sm">0%</strong></span>
+          </div>
+          <div class="progress-track">
+            <div id="dividendProgressBar" class="progress-fill" style="width:0%"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 股票區塊 -->
+      <div class="card p-5">
+        <div class="flex items-center justify-between mb-3 flex-wrap gap-2">
+          <h2 class="bold text-base">ETF / 股票</h2>
+          <div class="flex items-center gap-2 flex-wrap">
+            <div class="btn-capsule-group">
+              <button id="stocksView_card" onclick="setStocksViewMode('card')" class="btn-capsule-item">卡片</button>
+              <button id="stocksView_table" onclick="setStocksViewMode('table')" class="btn-capsule-item active">表格</button>
+            </div>
+            <label class="flex items-center gap-1 text-xs font-bold cursor-pointer select-none" style="color:var(--text-muted)">
+              <input type="checkbox" id="showClosedStocksCheck" onchange="toggleShowClosedStocks(this.checked)" /> 顯示已結清
+            </label>
+            <select id="stocksSortOrder" class="input text-xs py-1 px-2.5 w-auto" onchange="onStockSortChange(this.value)">
+              <option value="custom">預設排序</option>
+              <option value="name_asc">名稱 (A ➔ Z)</option>
+              <option value="name_desc">名稱 (Z ➔ A)</option>
+              <option value="mv_desc">市值 (高 ➔ 低)</option>
+              <option value="shares_desc">股數 (多 ➔ 少)</option>
+              <option value="recent_tx">最近交易 (新 ➔ 舊)</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="stocksCardView" class="hidden space-y-2.5"></div>
+        <div id="stocksTableView" class="overflow-x-auto">
+          <table class="w-full">
+            <thead>
+              <tr class="whitespace-nowrap">
+                <th>標的</th>
+                <th class="text-right">持有股數</th>
+                <th class="text-right">均價成本</th>
+                <th class="text-right">現價</th>
+                <th class="text-right">台幣市值</th>
+                <th class="text-right">損益</th>
+                <th class="text-right">殖利率%</th>
+                <th class="text-center">操作</th>
+              </tr>
+            </thead>
+            <tbody id="stocksTableBody"></tbody>
+          </table>
+        </div>
+        <p class="text-xs bold mt-3">總市值 <span id="stocksTotalValue" class="tabular heavy">$0</span></p>
+      </div>
+
+      <!-- 基金區塊 -->
+      <div class="card p-5">
+        <div class="flex items-center justify-between mb-3 flex-wrap gap-2">
+          <h2 class="bold text-base">基金</h2>
+          <div class="flex items-center gap-2 flex-wrap">
+            <div class="btn-capsule-group">
+              <button id="fundsView_card" onclick="setFundsViewMode('card')" class="btn-capsule-item">卡片</button>
+              <button id="fundsView_table" onclick="setFundsViewMode('table')" class="btn-capsule-item active">表格</button>
+            </div>
+            <label class="flex items-center gap-1 text-xs font-bold cursor-pointer select-none" style="color:var(--text-muted)">
+              <input type="checkbox" id="showClosedFundsCheck" onchange="toggleShowClosedFunds(this.checked)" /> 顯示已結清
+            </label>
+            <select id="fundsSortOrder" class="input text-xs py-1 px-2.5 w-auto" onchange="onFundSortChange(this.value)">
+              <option value="custom">預設排序</option>
+              <option value="name_asc">名稱 (A ➔ Z)</option>
+              <option value="name_desc">名稱 (Z ➔ A)</option>
+              <option value="mv_desc">市值 (高 ➔ 低)</option>
+              <option value="units_desc">單位數 (多 ➔ 少)</option>
+              <option value="recent_tx">最近交易 (新 ➔ 舊)</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="fundsCardView" class="hidden space-y-2.5"></div>
+        <div id="fundsTableView" class="overflow-x-auto">
+          <table class="w-full">
+            <thead>
+              <tr class="whitespace-nowrap">
+                <th>標的</th>
+                <th>幣別</th>
+                <th class="text-right">持有單位</th>
+                <th class="text-right">均價成本</th>
+                <th class="text-right">現價</th>
+                <th class="text-right">匯率</th>
+                <th class="text-right">台幣市值</th>
+                <th class="text-right">損益</th>
+                <th class="text-center">操作</th>
+              </tr>
+            </thead>
+            <tbody id="fundsTableBody"></tbody>
+          </table>
+        </div>
+        <p class="text-xs bold mt-3">總市值 <span id="fundsTotalValue" class="tabular heavy">$0</span></p>
+      </div>
+    </section>
+
+    <!-- 股票 / 基金 交易 -->
+    <section id="tab-stockTx" class="tab-content space-y-4">
+      <div class="card p-5">
+        <div class="flex items-center justify-between mb-3 flex-wrap gap-2">
+          <h2 class="bold text-base">新增投資交易</h2>
+          <label class="btn text-xs px-3 py-1.5 cursor-pointer flex items-center gap-1">
+            <span>📄</span> 匯入對帳單 (PDF)
+            <input type="file" accept=".pdf" class="hidden" onchange="importBrokerPDF(event)" />
+          </label>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
+          <div>
+            <label class="text-xs font-bold" style="color:var(--text-muted)">日期</label>
+            <input type="date" id="stxDate" class="input mt-1" />
+          </div>
+          <div>
+            <label class="text-xs font-bold" style="color:var(--text-muted)">扣款 / 入帳帳戶</label>
+            <select id="stxAccount" class="input mt-1" onchange="calcStockInputs()"></select>
+          </div>
+          <div>
+            <label class="text-xs font-bold" style="color:var(--text-muted)">資產類別</label>
+            <select id="stxAssetType" class="input mt-1" onchange="onAssetTypeChange()">
+              <option value="股票">股票 / ETF</option>
+              <option value="基金">基金</option>
+            </select>
+          </div>
+          <div>
+            <label class="text-xs font-bold" style="color:var(--text-muted)">交易類別</label>
+            <select id="stxType" class="input mt-1" onchange="onStxTypeChange()">
+              <option value="買入">買入</option>
+              <option value="賣出">賣出</option>
+              <option value="配息">配息</option>
+            </select>
+          </div>
+          <div>
+            <label class="text-xs font-bold" style="color:var(--text-muted)">標的代號 / 名稱</label>
+            <input type="text" id="stxSymbol" class="input mt-1" />
+          </div>
+          <div>
+            <label class="text-xs font-bold" style="color:var(--text-muted)">股數 / 單位數</label>
+            <input type="number" id="stxShares" class="input mt-1 tabular" step="any" oninput="calcStockInputs()" />
+          </div>
+          <div>
+            <label class="text-xs font-bold" style="color:var(--text-muted)">成交單價 / 原幣淨值</label>
+            <input type="number" id="stxPrice" class="input mt-1 tabular" step="any" oninput="calcStockInputs()" />
+          </div>
+          <div>
+            <label class="text-xs font-bold" style="color:var(--text-muted)">手續費 / 匯費</label>
+            <input type="number" id="stxFee" class="input mt-1 tabular" step="any" value="1" oninput="calcStockInputs()" />
+          </div>
+          <div>
+            <label class="text-xs font-bold" style="color:var(--text-muted)">證交稅（基金為 0）</label>
+            <input type="number" id="stxTax" class="input mt-1 tabular" step="any" value="0" oninput="calcStockInputs()" />
+          </div>
+          <div>
+            <label class="text-xs font-bold" style="color:var(--text-muted)">價金總額（原幣）</label>
+            <input type="number" id="stxTotal" class="input mt-1 tabular" step="any" />
+          </div>
+          <div class="sm:col-span-2">
+            <label class="text-xs font-bold" style="color:var(--text-muted)">實扣 / 實收台幣（外幣帳戶自動依成本均價換算）</label>
+            <input type="number" id="stxTotalCost" class="input mt-1 tabular font-bold" step="any" />
+          </div>
+          <div class="sm:col-span-2 md:col-span-4">
+            <label class="text-xs font-bold" style="color:var(--text-muted)">備註</label>
+            <input type="text" id="stxNote" class="input mt-1" />
+          </div>
+        </div>
+        <button onclick="addStockTransaction()" class="btn-primary btn w-full mt-4 py-3">新增交易</button>
+      </div>
+
+      <div class="card p-5">
+        <div class="flex items-center justify-between mb-3 flex-wrap gap-2">
+          <h2 class="bold text-base">交易流水帳</h2>
+          <div class="flex items-center gap-2">
+            <div class="btn-capsule-group">
+              <button id="stxRange_month" onclick="setStxFilterRange('month')" class="btn-capsule-item active">本月</button>
+              <button id="stxRange_all" onclick="setStxFilterRange('all')" class="btn-capsule-item">全部</button>
+            </div>
+            <div class="btn-capsule-group">
+              <button id="stxView_card" onclick="setStxViewMode('card')" class="btn-capsule-item">卡片</button>
+              <button id="stxView_table" onclick="setStxViewMode('table')" class="btn-capsule-item active">表格</button>
+            </div>
+            <button onclick="resetStxFilters()" class="btn text-xs px-3 py-1.5 whitespace-nowrap">重置</button>
+          </div>
+        </div>
+
+        <div class="space-y-2 mb-3">
+          <div class="flex items-center gap-2">
+            <input type="date" id="filterStxDateFrom" class="input text-xs flex-1" onchange="renderStockTransactions()" />
+            <span class="text-xs font-bold" style="color:var(--text-muted)">至</span>
+            <input type="date" id="filterStxDateTo" class="input text-xs flex-1" onchange="renderStockTransactions()" />
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <select id="filterStxType" class="input text-xs" onchange="renderStockTransactions()">
+              <option value="">全部交易類別</option>
+              <option value="買入">買入</option>
+              <option value="賣出">賣出</option>
+              <option value="配息">配息</option>
+            </select>
+            <input type="text" id="filterStxKeyword" class="input text-xs" placeholder="搜尋標的、帳戶或備註..." oninput="renderStockTransactions()" />
+          </div>
+        </div>
+
+        <div class="text-xs bold mb-3 space-y-2">
+          <div id="stxPeriodSummaryText" class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center"></div>
+        </div>
+
+        <div id="stxTableView" class="overflow-x-auto max-h-[500px]">
+          <table class="w-full">
+            <thead class="sticky-header">
+              <tr class="whitespace-nowrap">
+                <th class="px-3 sticky-col cursor-pointer hover:opacity-80" onclick="toggleStxDateSort()" title="點擊切換升降序">
+                  <span id="stxSortArrow" class="text-sm">▼</span> 日期
+                </th>
+                <th class="px-3">帳戶</th>
+                <th class="px-2">類別</th>
+                <th class="px-3">標的</th>
+                <th class="px-3 text-right">股數/單位</th>
+                <th class="px-3 text-right">單價</th>
+                <th class="px-3 text-right">價金</th>
+                <th class="px-3 text-right">手續費/匯費</th>
+                <th class="px-3 text-right">證交稅</th>
+                <th class="px-3 text-right">實扣/實收</th>
+                <th class="px-3 text-center">操作</th>
+              </tr>
+            </thead>
+            <tbody id="stockTxTableBody"></tbody>
+          </table>
+        </div>
+
+        <div id="stxCardView" class="hidden space-y-2.5 max-h-[500px] overflow-y-auto"></div>
+      </div>
+    </section>
+
+    <!-- 換匯 -->
+    <section id="tab-fx" class="tab-content space-y-4">
+      <div class="card p-5 space-y-2">
+        <div class="flex items-center justify-between">
+          <h2 class="bold text-base">即時參考匯率</h2>
+          <button onclick="updateFxRates()" class="btn text-xs px-3 py-1">重新整理匯率</button>
+        </div>
+        <div class="grid grid-cols-3 gap-2 text-xs font-bold tabular pt-1 border-t border-zinc-200 dark:border-zinc-800" style="color:var(--text-muted)">
+          <div id="fx_usd_display">USD 32.85</div>
+          <div id="fx_eur_display">EUR 35.42</div>
+          <div id="fx_gbp_display">GBP 42.15</div>
+          <div id="fx_cny_display">CNY 4.91</div>
+          <div id="fx_jpy_display">JPY 0.2075</div>
+          <div id="fx_krw_display">KRW 0.0238</div>
+        </div>
+      </div>
+
+      <div class="card p-5">
+        <h2 class="bold text-base mb-3">外幣持有成本均價</h2>
+        <div class="grid grid-cols-3 sm:grid-cols-6 gap-2">
+          <div class="pill p-2 text-center">
+            <p class="text-[10px] font-bold" style="color:var(--text-muted)">USD 均價</p>
+            <p class="bold text-xs tabular mt-0.5" id="avgCost_USD">--</p>
+          </div>
+          <div class="pill p-2 text-center">
+            <p class="text-[10px] font-bold" style="color:var(--text-muted)">JPY 均價</p>
+            <p class="bold text-xs tabular mt-0.5" id="avgCost_JPY">--</p>
+          </div>
+          <div class="pill p-2 text-center">
+            <p class="text-[10px] font-bold" style="color:var(--text-muted)">CNY 均價</p>
+            <p class="bold text-xs tabular mt-0.5" id="avgCost_CNY">--</p>
+          </div>
+          <div class="pill p-2 text-center">
+            <p class="text-[10px] font-bold" style="color:var(--text-muted)">KRW 均價</p>
+            <p class="bold text-xs tabular mt-0.5" id="avgCost_KRW">--</p>
+          </div>
+          <div class="pill p-2 text-center">
+            <p class="text-[10px] font-bold" style="color:var(--text-muted)">EUR 均價</p>
+            <p class="bold text-xs tabular mt-0.5" id="avgCost_EUR">--</p>
+          </div>
+          <div class="pill p-2 text-center">
+            <p class="text-[10px] font-bold" style="color:var(--text-muted)">GBP 均價</p>
+            <p class="bold text-xs tabular mt-0.5" id="avgCost_GBP">--</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="card p-5 space-y-3">
+        <div class="flex items-center justify-between">
+          <h2 class="bold text-base" id="fxFormTitle">新增換匯</h2>
+          <button id="fxCancelEditBtn" onclick="cancelFxEdit()" class="btn text-xs px-2.5 py-1 hidden">取消編輯</button>
+        </div>
+        <input type="hidden" id="fxEditId" />
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 text-xs">
+          <div>
+            <label class="font-bold" style="color:var(--text-muted)">日期</label>
+            <input type="date" id="fxDate" class="input mt-1 text-xs" />
+          </div>
+          <div>
+            <label class="font-bold" style="color:var(--text-muted)">支出幣別</label>
+            <select id="fxFromCurrency" class="input mt-1 text-xs" onchange="calcFxRatePreview()">
+              <option value="TWD">TWD (台幣)</option>
+              <option value="USD">USD (美元)</option>
+              <option value="JPY">JPY (日幣)</option>
+              <option value="KRW">KRW (韓元)</option>
+              <option value="CNY">CNY (人民幣)</option>
+              <option value="EUR">EUR (歐元)</option>
+              <option value="GBP">GBP (英鎊)</option>
+            </select>
+          </div>
+          <div>
+            <label class="font-bold" style="color:var(--text-muted)">扣款帳戶</label>
+            <select id="fxFromAccount" class="input mt-1 text-xs"></select>
+          </div>
+          <div>
+            <label class="font-bold" style="color:var(--text-muted)">支出金額</label>
+            <input type="number" id="fxFromAmount" class="input mt-1 tabular text-xs" step="any" oninput="calcFxRatePreview()" />
+          </div>
+
+          <div>
+            <label class="font-bold" style="color:var(--text-muted)">換得幣別</label>
+            <select id="fxToCurrency" class="input mt-1 text-xs" onchange="calcFxRatePreview()">
+              <option value="JPY">JPY (日幣)</option>
+              <option value="USD">USD (美元)</option>
+              <option value="KRW">KRW (韓元)</option>
+              <option value="CNY">CNY (人民幣)</option>
+              <option value="EUR">EUR (歐元)</option>
+              <option value="GBP">GBP (英鎊)</option>
+              <option value="TWD">TWD (台幣)</option>
+            </select>
+          </div>
+          <div>
+            <label class="font-bold" style="color:var(--text-muted)">入帳帳戶</label>
+            <select id="fxToAccount" class="input mt-1 text-xs"></select>
+          </div>
+          <div>
+            <label class="font-bold" style="color:var(--text-muted)">換得金額</label>
+            <input type="number" id="fxToAmount" class="input mt-1 tabular text-xs" step="any" oninput="calcFxRatePreview()" />
+          </div>
+          <div>
+            <label class="font-bold" style="color:var(--text-muted)">成交試算匯率</label>
+            <div class="input mt-1 text-xs tabular font-bold text-center" style="background:var(--bg)" id="fxCalculatedRate">--</div>
+          </div>
+
+          <div class="sm:col-span-2 md:col-span-4">
+            <label class="font-bold" style="color:var(--text-muted)">備註</label>
+            <input type="text" id="fxNote" class="input mt-1 text-xs" />
+          </div>
+        </div>
+
+        <button id="fxSubmitBtn" onclick="saveFxExchange()" class="btn-primary btn w-full mt-2 py-3">儲存換匯</button>
+      </div>
+
+      <div class="card p-5">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="bold text-base">歷史換匯紀錄</h2>
+          <div class="btn-capsule-group">
+            <button id="fxView_card" onclick="setFxViewMode('card')" class="btn-capsule-item active">卡片</button>
+            <button id="fxView_table" onclick="setFxViewMode('table')" class="btn-capsule-item">表格</button>
+          </div>
+        </div>
+        <div id="fxHistoryCardView" class="space-y-2"></div>
+        <div id="fxHistoryTableView" class="hidden overflow-x-auto">
+          <table class="w-full">
+            <thead>
+              <tr class="whitespace-nowrap">
+                <th>日期</th>
+                <th class="text-right">賣出金額</th>
+                <th class="text-right">買入金額</th>
+                <th>成交匯率</th>
+                <th class="text-right">台幣成本</th>
+                <th>帳戶金流</th>
+                <th>備註 / 目的</th>
+                <th class="text-center">操作</th>
+              </tr>
+            </thead>
+            <tbody id="fxHistoryTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- 專案（所有新增按鈕統一簡化為 ＋） -->
+    <section id="tab-fixed" class="tab-content space-y-4">
+      <!-- 1. 接案追蹤 -->
+      <div class="card p-5 space-y-3">
+        <div class="flex items-center justify-between flex-wrap gap-2">
+          <button onclick="toggleSection('freelance')" class="flex items-center gap-1.5 bold text-base text-left">
+            <span id="freelanceArrow">▼</span> 接案追蹤
+          </button>
+          <div class="flex items-center gap-2">
+            <div class="btn-capsule-group action-h9 p-1">
+              <button id="flView_card" onclick="setFreelanceViewMode('card')" class="btn-capsule-item h-full flex items-center active">卡片</button>
+              <button id="flView_table" onclick="setFreelanceViewMode('table')" class="btn-capsule-item h-full flex items-center">表格</button>
+            </div>
+            <button onclick="openFreelanceCatModal()" class="btn text-xs px-3 action-h9">類別</button>
+            <button onclick="openFreelanceModal()" class="btn-primary btn text-sm font-black px-3.5 action-h9" title="新增接案">＋</button>
+          </div>
+        </div>
+
+        <div id="freelanceBody" class="space-y-2.5">
+          <div class="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center pt-1">
+            <div class="sm:col-span-4">
+              <div class="btn-capsule-group w-full action-h9 p-1 justify-between">
+                <button id="flFilter_all" onclick="setFreelanceFilter('all')" class="btn-capsule-item flex-1 text-center active">全部</button>
+                <button id="flFilter_unpaid" onclick="setFreelanceFilter('unpaid')" class="btn-capsule-item flex-1 text-center">待收款</button>
+                <button id="flFilter_paid" onclick="setFreelanceFilter('paid')" class="btn-capsule-item flex-1 text-center">已收款</button>
+              </div>
+            </div>
+            <div class="sm:col-span-5">
+              <input type="text" id="filterFreelanceKeyword" class="input text-xs action-h9" placeholder="搜尋案件名稱、類別或帳戶..." oninput="renderFixedSection()" />
+            </div>
+            <div class="sm:col-span-3">
+              <select id="freelanceSortOrder" class="input text-xs action-h9" onchange="onFreelanceSortChange(this.value)">
+                <option value="date_desc">日期 (新 ➔ 舊)</option>
+                <option value="date_asc">日期 (舊 ➔ 新)</option>
+              </select>
+            </div>
+          </div>
+
+          <div id="freelanceUnpaidSummary" class="hidden pill p-2.5 text-xs font-bold flex justify-between items-center bg-zinc-100 dark:bg-zinc-800">
+            <span>待收款件數：<span id="flUnpaidCount">0</span> 筆</span>
+            <span>待收總額：<strong class="tabular heavy text-sm" id="flUnpaidTotal">$0</strong></span>
+          </div>
+          
+          <div id="freelanceCardView" class="space-y-2 pt-1"></div>
+          <div id="freelanceTableView" class="hidden overflow-x-auto pt-1">
+            <table class="w-full">
+              <thead>
+                <tr class="whitespace-nowrap">
+                  <th>狀態</th>
+                  <th>案件名稱</th>
+                  <th>類別</th>
+                  <th class="text-right">金額</th>
+                  <th>執行日期</th>
+                  <th>收款日期</th>
+                  <th>入帳帳戶</th>
+                  <th class="text-center">憑證</th>
+                  <th class="text-center">操作</th>
+                </tr>
+              </thead>
+              <tbody id="freelanceTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- 2. 固定收支 -->
+      <div class="card p-5 space-y-3">
+        <div class="flex items-center justify-between">
+          <button onclick="toggleSection('fixed')" class="flex items-center gap-1.5 bold text-base text-left">
+            <span id="fixedArrow">▼</span> 固定收支
+          </button>
+          <button onclick="openFixedModal()" class="btn-primary btn text-sm font-black px-3.5 action-h9" title="新增固定收支">＋</button>
+        </div>
+        <div id="fixedBody" class="space-y-2">
+          <div class="flex items-center justify-between flex-wrap gap-2 text-xs">
+            <input type="text" id="filterFixedKeyword" class="input text-xs flex-1 action-h9" placeholder="搜尋固定收支名稱..." oninput="renderFixedSection()" />
+            <select id="fixedSortOrder" class="input text-xs w-auto action-h9" onchange="onFixedSortChange(this.value)">
+              <option value="date_desc">時間 (新 ➔ 舊)</option>
+              <option value="date_asc">時間 (舊 ➔ 新)</option>
+              <option value="name_asc">名稱 (A ➔ Z)</option>
+              <option value="name_desc">名稱 (Z ➔ A)</option>
+            </select>
+          </div>
+          <div id="fixedList" class="space-y-2 pt-1"></div>
+        </div>
+      </div>
+
+      <!-- 3. 特殊專案 -->
+      <div class="card p-5 space-y-3">
+        <div class="flex items-center justify-between">
+          <button onclick="toggleSection('project')" class="flex items-center gap-1.5 bold text-base text-left">
+            <span id="projectArrow">▼</span> 特殊專案
+          </button>
+          <div class="flex items-center gap-2">
+            <div class="btn-capsule-group action-h9 p-1">
+              <button id="projView_card" onclick="setProjectViewMode('card')" class="btn-capsule-item h-full flex items-center active">卡片</button>
+              <button id="projView_table" onclick="setProjectViewMode('table')" class="btn-capsule-item h-full flex items-center">表格</button>
+            </div>
+            <button onclick="openProjectModal()" class="btn-primary btn text-sm font-black px-3.5 action-h9" title="新增專案">＋</button>
+          </div>
+        </div>
+        <div id="projectBody" class="space-y-2">
+          <div class="flex items-center justify-between flex-wrap gap-2 text-xs">
+            <label class="flex items-center gap-1.5 font-bold cursor-pointer select-none" style="color:var(--text-muted)">
+              <input type="checkbox" id="showArchivedProjectsCheck" onchange="toggleShowArchivedProjects(this.checked)" /> 顯示已結束專案
+            </label>
+            <select id="projectsSortOrder" class="input text-xs w-auto action-h9" onchange="onProjectSortChange(this.value)">
+              <option value="date_desc">時間 (新 ➔ 舊)</option>
+              <option value="date_asc">時間 (舊 ➔ 新)</option>
+              <option value="name_asc">名稱 (A ➔ Z)</option>
+              <option value="name_desc">名稱 (Z ➔ A)</option>
+            </select>
+          </div>
+          <input type="text" id="filterProjectsKeyword" class="input text-xs action-h9" placeholder="搜尋專案名稱..." oninput="renderFixedSection()" />
+          
+          <div id="projectsCardView" class="space-y-3 pt-1"></div>
+          <div id="projectsTableView" class="hidden overflow-x-auto pt-1">
+            <table class="w-full">
+              <thead>
+                <tr class="whitespace-nowrap">
+                  <th>專案名稱</th>
+                  <th>狀態</th>
+                  <th class="text-right">專案預算</th>
+                  <th class="text-right">已花費</th>
+                  <th class="text-right">剩餘可用</th>
+                  <th class="text-center">操作</th>
+                </tr>
+              </thead>
+              <tbody id="projectsTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- 4. 數位信封預算 -->
+      <div class="card p-5 space-y-3">
+        <div class="flex items-center justify-between">
+          <button onclick="toggleSection('envelopes')" class="flex items-center gap-1.5 bold text-base text-left">
+            <span id="envelopesArrow">▼</span> 數位信封預算
+          </button>
+          <button onclick="openEnvelopeModal()" class="btn-primary btn text-sm font-black px-3.5 action-h9" title="新增信封">＋</button>
+        </div>
+        <div id="envelopesBody" class="space-y-2">
+          <p class="text-xs font-semibold" style="color:var(--text-muted)">指定分類時將自動扣抵信封額度</p>
+          <div id="envelopesList" class="space-y-2 pt-1"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 報表 -->
+    <section id="tab-charts" class="tab-content space-y-6">
+      <div class="card p-5 space-y-6">
+        <div class="flex items-center justify-between flex-wrap gap-2">
+          <div class="btn-capsule-group">
+            <button id="chartRangeMonth" onclick="setChartTimeRange('month')" class="btn-capsule-item active">本月</button>
+            <button id="chartRangeYear" onclick="setChartTimeRange('year')" class="btn-capsule-item">今年</button>
+            <button id="chartRangeAll" onclick="setChartTimeRange('all')" class="btn-capsule-item">全部</button>
+          </div>
+          <div class="flex items-center gap-2 text-xs font-bold">
+            <span style="color:var(--text-muted)">純日常</span>
+            <div id="chartsIncludeInvestToggle" class="toggle" onclick="toggleChartsInvestMode()"></div>
+            <span style="color:var(--text-muted)">含投資</span>
+          </div>
+        </div>
+
+        <div>
+          <h2 class="bold text-base mb-3">分類</h2>
+          <div class="max-w-md mx-auto">
+            <canvas id="categoryPieChart" height="240"></canvas>
+            <div id="categoryTextLegend" class="chart-text-legend"></div>
+          </div>
+        </div>
+
+        <div class="border-t border-zinc-200 dark:border-zinc-800"></div>
+
+        <div>
+          <h2 class="bold text-base mb-3">帳戶</h2>
+          <div class="max-w-md mx-auto">
+            <canvas id="accountPieChart" height="240"></canvas>
+            <div id="accountTextLegend" class="chart-text-legend"></div>
+          </div>
+        </div>
+
+        <div class="border-t border-zinc-200 dark:border-zinc-800"></div>
+
+        <div>
+          <h2 class="bold text-base mb-3">必要 vs 非必要</h2>
+          <div class="max-w-md mx-auto">
+            <canvas id="necessaryPieChart" height="220"></canvas>
+            <div id="necessaryTextLegend" class="chart-text-legend"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 匯入 / 匯出 4 顆輕量按鈕 -->
+      <div class="card p-5">
+        <div class="grid grid-cols-2 gap-3 max-w-md mx-auto">
+          <label class="btn btn-secondary text-xs h-11 w-full cursor-pointer flex items-center justify-center m-0">
+            匯入資料 (JSON)
+            <input type="file" accept=".json" onchange="importData(event)" class="hidden" />
+          </label>
+          <label class="btn btn-secondary text-xs h-11 w-full cursor-pointer flex items-center justify-center m-0">
+            匯入發票 (CSV)
+            <input type="file" accept=".csv" class="hidden" onchange="importInvoiceCSV(event)" />
+          </label>
+          <button onclick="exportData()" class="btn btn-secondary text-xs h-11 w-full flex items-center justify-center m-0">
+            匯出資料 (JSON)
+          </button>
+          <button onclick="resetAllData()" class="btn text-xs h-11 w-full flex items-center justify-center m-0" style="color:var(--text-muted); border:1px solid var(--border)">
+            清除全部資料
+          </button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- 貼底導覽列 -->
+  <nav class="bottom-bar">
+    <button class="nav-item active" data-tab="dashboard" onclick="switchTab('dashboard')">
+      <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-4 0a1 1 0 01-1-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 01-1 1h-2z"/></svg>
+      看板
+    </button>
+    <button class="nav-item" data-tab="transactions" onclick="switchTab('transactions')">
+      <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/></svg>
+      記帳
+    </button>
+    <button class="nav-item" data-tab="investments" onclick="switchTab('investments')">
+      <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"/></svg>
+      投資
+    </button>
+    <button class="nav-item" data-tab="stockTx" onclick="switchTab('stockTx')">
+      <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"/></svg>
+      交易
+    </button>
+    <button class="nav-item" data-tab="fx" onclick="switchTab('fx')">
+      <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+      換匯
+    </button>
+    <button class="nav-item" data-tab="fixed" onclick="switchTab('fixed')">
+      <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/></svg>
+      專案
+    </button>
+    <button class="nav-item" data-tab="charts" onclick="switchTab('charts')">
+      <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 3.055A9.001 9.001 0 1020.945 13H11V3.055z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.488 9H15V3.512A9.025 9.025 0 0120.488 9z"/></svg>
+      報表
+    </button>
+  </nav>
+
+  <!-- ==================== 彈窗 MODALS ==================== -->
+
+  <!-- 查看單據照片 -->
+  <div id="receiptModal" class="modal-overlay hidden">
+    <div class="modal text-center">
+      <h3 class="text-base bold mb-3">單據 / 收據照片</h3>
+      <div class="flex justify-center my-2">
+        <img id="receiptImagePreview" src="" alt="單據照片" class="max-h-[60vh] max-w-full rounded-xl object-contain shadow-sm" />
+      </div>
+      <div class="flex gap-2 mt-4">
+        <button onclick="downloadReceiptImage()" class="btn btn-secondary flex-1">儲存 / 下載圖片</button>
+        <button onclick="closeModal('receiptModal')" class="btn btn-primary flex-1">關閉</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 鏡頭掃描 QR Code -->
+  <div id="scanModal" class="modal-overlay hidden">
+    <div class="modal">
+      <h3 class="text-base bold mb-2">相機掃描發票 / QR Code</h3>
+      <div id="reader" class="w-full rounded-xl overflow-hidden bg-black min-h-[240px]"></div>
+      <div class="flex gap-2 mt-4">
+        <button onclick="stopScanner()" class="btn btn-primary flex-1">關閉相機</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 編輯帳務明細 -->
+  <div id="txEditModal" class="modal-overlay hidden">
+    <div class="modal">
+      <h3 class="text-base bold mb-4">編輯帳務明細</h3>
+      <input type="hidden" id="editTxId" />
+      <div class="space-y-3 text-xs">
+        <div>
+          <label class="font-bold" style="color:var(--text-muted)">日期</label>
+          <input type="date" id="editTxDate" class="input mt-1" />
+        </div>
+        <div>
+          <label class="font-bold" style="color:var(--text-muted)">項目名稱</label>
+          <input type="text" id="editTxName" class="input mt-1" />
+        </div>
+        <div>
+          <label class="font-bold" style="color:var(--text-muted)">金額（支出為負，如 -150）</label>
+          <input type="text" id="editTxAmount" class="input mt-1 tabular" />
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="font-bold" style="color:var(--text-muted)">分類</label>
+            <select id="editTxCategory" class="input mt-1">
+              <option value="食">食</option><option value="衣">衣</option><option value="住">住</option>
+              <option value="行">行</option><option value="育">育</option><option value="樂">樂</option>
+              <option value="醫">醫</option><option value="美">美</option><option value="稅">稅</option>
+              <option value="保">保</option><option value="禮">禮</option><option value="雜">雜</option>
+              <option value="轉帳/換匯">轉帳/換匯</option>
+              <option value="投">投</option><option value="息">息</option><option value="折">折</option>
+              <option value="收">收</option><option value="什一">什一</option>
+            </select>
+          </div>
+          <div>
+            <label class="font-bold" style="color:var(--text-muted)">帳戶</label>
+            <select id="editTxAccount" class="input mt-1"></select>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="font-bold" style="color:var(--text-muted)">所屬專案（選填）</label>
+            <select id="editTxProject" class="input mt-1"><option value="">日常消費（無專案）</option></select>
+          </div>
+          <div>
+            <label class="font-bold" style="color:var(--text-muted)">信封（選填）</label>
+            <select id="editTxEnvelope" class="input mt-1"><option value="">不指定</option></select>
+          </div>
+        </div>
+        <div>
+          <label class="font-bold" style="color:var(--text-muted)">標籤</label>
+          <select id="editTxNecessary" class="input mt-1">
+            <option value="necessary">必要</option>
+            <option value="non">非必要</option>
+          </select>
+        </div>
+        <div>
+          <label class="font-bold" style="color:var(--text-muted)">📸 單據照片（可替換或補傳）</label>
+          <div class="flex items-center justify-between border border-zinc-200 dark:border-zinc-800 rounded-xl px-3 py-2 mt-1 bg-[var(--bg)]">
+            <span id="editTxReceiptFileName" class="text-xs font-semibold truncate max-w-[180px]" style="color:var(--text-muted)">未變更原照片</span>
+            <label class="btn text-xs px-3 py-1 cursor-pointer shrink-0 ml-2">
+              選擇檔案
+              <input type="file" id="editTxReceiptInput" accept="image/*" class="hidden" onchange="handleReceiptFileSelect(this, 'editTxReceiptFileName')" />
+            </label>
+          </div>
+        </div>
+        <div>
+          <label class="font-bold" style="color:var(--text-muted)">備註</label>
+          <input type="text" id="editTxNote" class="input mt-1" />
+        </div>
+      </div>
+      <div class="flex gap-2 mt-5">
+        <button onclick="saveTxEdit()" class="btn-primary btn flex-1 py-2.5">儲存修改</button>
+        <button onclick="closeModal('txEditModal')" class="btn flex-1 py-2.5">取消</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 新增/編輯接案 -->
+  <div id="freelanceModal" class="modal-overlay hidden">
+    <div class="modal">
+      <h3 class="text-base bold mb-4" id="freelanceModalTitle">新增接案</h3>
+      <input type="hidden" id="freelanceEditId" />
+      <div class="space-y-2 text-xs">
+        <div>
+          <label class="font-bold" style="color:var(--text-muted)">案件名稱</label>
+          <input type="text" id="freelanceName" class="input mt-1" />
+        </div>
+        <div>
+          <label class="font-bold" style="color:var(--text-muted)">工作類別</label>
+          <select id="freelanceCategorySelect" class="input mt-1"></select>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="font-bold" style="color:var(--text-muted)">執行日期</label>
+            <input type="date" id="freelanceExecDate" class="input mt-1" />
+          </div>
+          <div>
+            <label class="font-bold" style="color:var(--text-muted)">收款日期</label>
+            <input type="date" id="freelancePayDate" class="input mt-1" placeholder="未填則帶入執行日" />
+          </div>
+        </div>
+        <div>
+          <label class="font-bold" style="color:var(--text-muted)">金額</label>
+          <input type="number" id="freelanceAmount" class="input mt-1 tabular" />
+        </div>
+        <div>
+          <label class="font-bold" style="color:var(--text-muted)">狀態</label>
+          <select id="freelanceStatus" class="input mt-1">
+            <option value="待收款" selected>待收款</option>
+            <option value="已收訂金">已收訂金</option>
+            <option value="已收款">已收款</option>
+          </select>
+        </div>
+        <div>
+          <label class="font-bold" style="color:var(--text-muted)">入帳帳戶</label>
+          <select id="freelanceAccount" class="input mt-1"></select>
+        </div>
+        <div>
+          <label class="font-bold" style="color:var(--text-muted)">📸 勞報單 / 發票 / 合約拍照</label>
+          <div class="flex items-center justify-between border border-zinc-200 dark:border-zinc-800 rounded-xl px-3 py-2 mt-1 bg-[var(--bg)]">
+            <span id="flReceiptFileName" class="text-xs font-semibold truncate max-w-[180px]" style="color:var(--text-muted)">未選擇任何檔案</span>
+            <label class="btn text-xs px-3 py-1 cursor-pointer shrink-0 ml-2">
+              選擇檔案
+              <input type="file" id="flReceiptInput" accept="image/*" class="hidden" onchange="handleReceiptFileSelect(this, 'flReceiptFileName')" />
+            </label>
+          </div>
+        </div>
+        <div>
+          <label class="font-bold" style="color:var(--text-muted)">備註</label>
+          <input type="text" id="freelanceNote" class="input mt-1" />
+        </div>
+      </div>
+      <div class="flex gap-2 mt-5">
+        <button onclick="saveFreelance()" class="btn-primary btn flex-1 py-2.5">儲存</button>
+        <button onclick="closeModal('freelanceModal')" class="btn flex-1 py-2.5">取消</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 接案工作類別管理彈窗 -->
+  <div id="freelanceCatModal" class="modal-overlay hidden">
+    <div class="modal">
+      <div class="flex items-center justify-between mb-2">
+        <h3 class="text-base bold">工作類別管理</h3>
+        <span class="text-[11px] font-bold" style="color:var(--text-muted)">按住 ⠿ 可拖曳排序</span>
+      </div>
+      <div id="freelanceCatList" class="space-y-2 max-h-[300px] overflow-y-auto"></div>
+      <div class="mt-4 pt-3 border-t border-zinc-200 dark:border-zinc-800">
+        <label class="text-xs font-bold" style="color:var(--text-muted)">新增自訂類別</label>
+        <div class="flex gap-2 mt-1">
+          <input type="text" id="newFreelanceCatInput" class="input text-xs" placeholder="如：燈光設計、剪輯後製..." />
+          <button onclick="addFreelanceCatItem()" class="btn-primary btn text-xs px-4 whitespace-nowrap">新增</button>
+        </div>
+      </div>
+      <div class="flex gap-2 mt-5">
+        <button onclick="saveFreelanceCats()" class="btn-primary btn flex-1 py-2.5">儲存排序</button>
+        <button onclick="closeModal('freelanceCatModal')" class="btn flex-1 py-2.5">關閉</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 新增/編輯固定收支項目 -->
+  <div id="fixedModal" class="modal-overlay hidden">
+    <div class="modal">
+      <h3 class="text-base bold mb-4" id="fixedModalTitle">新增固定收支項目</h3>
+      <input type="hidden" id="fixedEditId" />
+      <div class="space-y-2 text-xs">
+        <div>
+          <label class="font-bold" style="color:var(--text-muted)">名稱</label>
+          <input type="text" id="fixedName" class="input mt-1" />
+        </div>
+        <div>
+          <div class="flex items-center justify-between mb-1">
+            <label class="font-bold" style="color:var(--text-muted)">金額類型</label>
+            <div class="btn-capsule-group">
+              <button type="button" id="fixedSign_exp" onclick="setFixedSign('exp')" class="btn-capsule-item active">支出 (-)</button>
+              <button type="button" id="fixedSign_inc" onclick="setFixedSign('inc')" class="btn-capsule-item">收入 (+)</button>
+            </div>
+          </div>
+          <input type="number" id="fixedAmount" class="input mt-1 tabular" step="any" placeholder="直接輸入數字，系統自動轉正負" />
+        </div>
+        <div>
+          <label class="font-bold" style="color:var(--text-muted)">帳戶</label>
+          <select id="fixedAccount" class="input mt-1"></select>
+        </div>
+        <div>
+          <label class="font-bold" style="color:var(--text-muted)">分類</label>
+          <select id="fixedCategory" class="input mt-1">
+            <option value="住">住</option><option value="行">行</option><option value="育">育</option>
+            <option value="樂">樂</option><option value="醫">醫</option><option value="美">美</option>
+            <option value="稅">稅</option><option value="保">保</option><option value="禮">禮</option>
+            <option value="雜">雜</option><option value="收">收</option>
+          </select>
+        </div>
+        <div>
+          <label class="font-bold" style="color:var(--text-muted)">備註</label>
+          <input type="text" id="fixedNote" class="input mt-1" />
+        </div>
+      </div>
+      <div class="flex gap-2 mt-5">
+        <button onclick="saveFixed()" class="btn-primary btn flex-1">儲存</button>
+        <button onclick="closeModal('fixedModal')" class="btn flex-1">取消</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 特殊專案快速記一筆彈窗 -->
+  <div id="projectTxModal" class="modal-overlay hidden">
+    <div class="modal">
+      <h3 class="text-base bold mb-4">為專案記一筆支出</h3>
+      <input type="hidden" id="projTxProjectId" />
+      <div class="space-y-3 text-xs">
+        <div>
+          <label class="font-bold" style="color:var(--text-muted)">所屬專案</label>
+          <input type="text" id="projTxProjectName" class="input mt-1 bg-zinc-100 dark:bg-zinc-800" disabled />
+        </div>
+        <div>
+          <label class="font-bold" style="color:var(--text-muted)">日期</label>
+          <input type="date" id="projTxDate" class="input mt-1" />
+        </div>
+        <div>
+          <label class="font-bold" style="color:var(--text-muted)">項目名稱</label>
+          <input type="text" id="projTxName" class="input mt-1" placeholder="如：飯店住宿、器材租借..." />
+        </div>
+        <div>
+          <label class="font-bold" style="color:var(--text-muted)">支出金額</label>
+          <input type="number" id="projTxAmount" class="input mt-1 tabular" placeholder="正數金額" />
+        </div>
+        <div>
+          <label class="font-bold" style="color:var(--text-muted)">扣款帳戶</label>
+          <select id="projTxAccount" class="input mt-1"></select>
+        </div>
+        <div>
+          <label class="font-bold" style="color:var(--text-muted)">分類</label>
+          <select id="projTxCategory" class="input mt-1">
+            <option value="樂">樂</option><option value="行">行</option><option value="住">住</option>
+            <option value="食">食</option><option value="衣">衣</option><option value="育">育</option>
+            <option value="雜">雜</option>
+          </select>
+        </div>
+      </div>
+      <div class="flex gap-2 mt-5">
+        <button onclick="saveProjectTx()" class="btn-primary btn flex-1 py-2.5">記錄支出</button>
+        <button onclick="closeModal('projectTxModal')" class="btn flex-1 py-2.5">取消</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 新增/編輯特殊專案 -->
+  <div id="projectModal" class="modal-overlay hidden">
+    <div class="modal">
+      <h3 class="text-base bold mb-4" id="projectModalTitle">新增專案</h3>
+      <input type="hidden" id="projectEditId" />
+      <div class="space-y-2 text-xs">
+        <div>
+          <label class="font-bold" style="color:var(--text-muted)">專案名稱</label>
+          <input type="text" id="projectName" class="input mt-1" />
+        </div>
+        <div>
+          <label class="font-bold" style="color:var(--text-muted)">專案總預算</label>
+          <input type="number" id="projectBudget" class="input mt-1 tabular" />
+        </div>
+        <div>
+          <label class="font-bold" style="color:var(--text-muted)">狀態</label>
+          <select id="projectStatus" class="input mt-1">
+            <option value="active">進行中（記帳選單中顯示）</option>
+            <option value="archived">已結束/封存（從選單隱藏）</option>
+          </select>
+        </div>
+        <div>
+          <label class="font-bold" style="color:var(--text-muted)">備註</label>
+          <input type="text" id="projectNote" class="input mt-1" />
+        </div>
+      </div>
+      <div class="flex gap-2 mt-5">
+        <button onclick="saveProject()" class="btn-primary btn flex-1">儲存</button>
+        <button onclick="closeModal('projectModal')" class="btn flex-1">取消</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 數位信封彈窗 -->
+  <div id="envelopeModal" class="modal-overlay hidden">
+    <div class="modal">
+      <h3 class="text-base bold mb-4" id="envelopeModalTitle">新增信封</h3>
+      <input type="hidden" id="envelopeEditId" />
+      <div class="space-y-3">
+        <div>
+          <label class="text-xs font-bold" style="color:var(--text-muted)">信封名稱</label>
+          <input type="text" id="envelopeName" class="input mt-1" />
+        </div>
+        <div>
+          <label class="text-xs font-bold" style="color:var(--text-muted)">每月預算</label>
+          <input type="number" id="envelopeBudget" class="input mt-1 tabular" />
+        </div>
+        <div>
+          <label class="text-xs font-bold" style="color:var(--text-muted)">連動分類</label>
+          <select id="envelopeCategory" class="input mt-1">
+            <option value="">不指定</option>
+            <option value="食">食</option><option value="衣">衣</option><option value="住">住</option>
+            <option value="行">行</option><option value="育">育</option><option value="樂">樂</option>
+            <option value="醫">醫</option><option value="美">美</option><option value="稅">稅</option>
+            <option value="保">保</option><option value="禮">禮</option><option value="雜">雜</option>
+          </select>
+        </div>
+      </div>
+      <div class="flex gap-2 mt-5">
+        <button onclick="saveEnvelope()" class="btn-primary btn flex-1">儲存</button>
+        <button onclick="closeModal('envelopeModal')" class="btn flex-1">取消</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 帳戶管理彈窗（「新增帳戶名稱」已移至最上方） -->
+  <div id="accountModal" class="modal-overlay hidden">
+    <div class="modal">
+      <div class="flex items-center justify-between mb-3">
+        <h3 class="text-base bold">帳戶管理</h3>
+        <span class="text-[11px] font-bold" style="color:var(--text-muted)">按住 ⠿ 可拖曳排序</span>
+      </div>
+
+      <!-- 移到最上方 -->
+      <div class="mb-4 pb-3 border-b border-zinc-200 dark:border-zinc-800">
+        <label class="text-xs font-bold" style="color:var(--text-muted)">新增帳戶名稱</label>
+        <div class="flex gap-2 mt-1">
+          <input type="text" id="newAccountName" class="input text-xs" placeholder="輸入新帳戶名稱..." />
+          <button onclick="addNewAccount()" class="btn-primary btn text-xs px-4 whitespace-nowrap">新增</button>
+        </div>
+      </div>
+
+      <div id="accountEditFields" class="space-y-2"></div>
+      <div class="mt-4 pt-3 border-t border-zinc-200 dark:border-zinc-800">
+        <p class="text-xs bold mb-2">外幣持有部位（含網銀外幣與現鈔）</p>
+        <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+          <div>
+            <label class="text-[11px] font-bold" style="color:var(--text-muted)">美元 (USD)</label>
+            <input type="number" id="fxCashInput_USD" class="input mt-1 tabular text-xs py-2 px-3" step="any" />
+          </div>
+          <div>
+            <label class="text-[11px] font-bold" style="color:var(--text-muted)">日幣 (JPY)</label>
+            <input type="number" id="fxCashInput_JPY" class="input mt-1 tabular text-xs py-2 px-3" step="any" />
+          </div>
+          <div>
+            <label class="text-[11px] font-bold" style="color:var(--text-muted)">人民幣 (CNY)</label>
+            <input type="number" id="fxCashInput_CNY" class="input mt-1 tabular text-xs py-2 px-3" step="any" />
+          </div>
+          <div>
+            <label class="text-[11px] font-bold" style="color:var(--text-muted)">韓元 (KRW)</label>
+            <input type="number" id="fxCashInput_KRW" class="input mt-1 tabular text-xs py-2 px-3" step="any" />
+          </div>
+          <div>
+            <label class="text-[11px] font-bold" style="color:var(--text-muted)">歐元 (EUR)</label>
+            <input type="number" id="fxCashInput_EUR" class="input mt-1 tabular text-xs py-2 px-3" step="any" />
+          </div>
+          <div>
+            <label class="text-[11px] font-bold" style="color:var(--text-muted)">英鎊 (GBP)</label>
+            <input type="number" id="fxCashInput_GBP" class="input mt-1 tabular text-xs py-2 px-3" step="any" />
+          </div>
+        </div>
+      </div>
+      <div class="flex gap-2 mt-5">
+        <button onclick="saveAccounts()" class="btn-primary btn flex-1 py-2.5">儲存更新</button>
+        <button onclick="closeModal('accountModal')" class="btn flex-1 py-2.5">取消</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 投資標的編輯 -->
+  <div id="holdingEditModal" class="modal-overlay hidden">
+    <div class="modal">
+      <h3 class="text-base bold mb-4">編輯標的設定</h3>
+      <input type="hidden" id="editHoldingSymbol" />
+      <input type="hidden" id="editHoldingType" />
+
+      <div class="mb-5 space-y-1.5 text-center">
+        <div class="flex justify-center">
+          <div class="btn-capsule-group inline-flex">
+            <button type="button" id="overrideBtn_auto" onclick="setHoldingOverrideMode(false)" class="btn-capsule-item active flex items-center justify-center gap-1.5 py-1.5 px-3">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+                <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+              </svg>
+              <span>鎖定系統計算</span>
+            </button>
+            <button type="button" id="overrideBtn_manual" onclick="setHoldingOverrideMode(true)" class="btn-capsule-item flex items-center justify-center gap-1.5 py-1.5 px-3">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+                <path d="M7 11V7a5 5 0 0 1 9.9-1"></path>
+              </svg>
+              <span>手動輸入</span>
+            </button>
+          </div>
+        </div>
+        <p id="holdingLedgerRefText" class="text-[11px] font-semibold text-center" style="color:var(--text-muted)">
+          🔒 欄位已鎖定防誤觸（跟隨交易流水帳自動累算）
+        </p>
+      </div>
+
+      <div class="space-y-3 text-xs">
+        <div>
+          <label class="font-bold" style="color:var(--text-muted)">標的代號 / 名稱</label>
+          <input type="text" id="editHoldingNameDisplay" class="input mt-1 bg-zinc-100 dark:bg-zinc-800" disabled />
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label id="editHoldingSharesLabel" class="font-bold" style="color:var(--text-muted)">持有股數 / 單位數</label>
+            <input type="number" id="editHoldingShares" class="input mt-1 tabular" step="any" />
+          </div>
+          <div>
+            <label id="editHoldingCostLabel" class="font-bold" style="color:var(--text-muted)">總投入成本 (台幣)</label>
+            <input type="number" id="editHoldingCost" class="input mt-1 tabular" step="any" />
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label id="editHoldingPriceLabel" class="font-bold" style="color:var(--text-muted)">現價 (最新原幣淨值)</label>
+            <input type="number" id="editHoldingPrice" class="input mt-1 tabular" step="any" />
+          </div>
+          <div id="holdingYieldField">
+            <label class="font-bold" style="color:var(--text-muted)">殖利率 % (選填)</label>
+            <input type="number" id="editHoldingYield" class="input mt-1 tabular" step="any" placeholder="未填則取年化配息" />
+          </div>
+          <div id="holdingRateField" class="hidden">
+            <label class="font-bold" style="color:var(--text-muted)">匯率</label>
+            <input type="number" id="editHoldingRate" class="input mt-1 tabular" step="any" />
+          </div>
+        </div>
+        <div id="holdingCurrencyField" class="hidden">
+          <label class="font-bold" style="color:var(--text-muted)">計價幣別</label>
+          <select id="editHoldingCurrency" class="input mt-1" onchange="onEditModalCurrencyChange(this.value)">
+            <option value="TWD">TWD (台幣)</option>
+            <option value="USD">USD (美元)</option>
+            <option value="JPY">JPY (日幣)</option>
+            <option value="EUR">EUR (歐元)</option>
+            <option value="CNY">CNY (人民幣)</option>
+            <option value="GBP">GBP (英鎊)</option>
+            <option value="KRW">KRW (韓元)</option>
+          </select>
+        </div>
+      </div>
+      <div class="flex gap-2 mt-5">
+        <button onclick="saveHoldingEdit()" class="btn-primary btn flex-1 py-2.5">儲存</button>
+        <button onclick="closeModal('holdingEditModal')" class="btn flex-1 py-2.5">取消</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 投資交易流水編輯 -->
+  <div id="stxEditModal" class="modal-overlay hidden">
+    <div class="modal">
+      <h3 class="text-base bold mb-4">編輯交易流水</h3>
+      <input type="hidden" id="editStxId" />
+      <div class="space-y-3 text-xs">
+        <div>
+          <label class="font-bold" style="color:var(--text-muted)">日期</label>
+          <input type="date" id="editStxDate" class="input mt-1" />
+        </div>
+        <div>
+          <label class="font-bold" style="color:var(--text-muted)">帳戶</label>
+          <select id="editStxAccount" class="input mt-1"></select>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="font-bold" style="color:var(--text-muted)">資產類別</label>
+            <select id="editStxAssetType" class="input mt-1">
+              <option value="股票">股票 / ETF</option>
+              <option value="基金">基金</option>
+            </select>
+          </div>
+          <div>
+            <label class="font-bold" style="color:var(--text-muted)">交易類別</label>
+            <select id="editStxType" class="input mt-1" onchange="calcEditStockInputs()">
+              <option value="買入">買入</option>
+              <option value="賣出">賣出</option>
+              <option value="配息">配息</option>
+            </select>
+          </div>
+        </div>
+        <div>
+          <label class="font-bold" style="color:var(--text-muted)">標的代號 / 名稱</label>
+          <input type="text" id="editStxSymbol" class="input mt-1" />
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="font-bold" style="color:var(--text-muted)">股數 / 單位數</label>
+            <input type="number" id="editStxShares" class="input mt-1 tabular" step="any" oninput="calcEditStockInputs()" />
+          </div>
+          <div>
+            <label class="font-bold" style="color:var(--text-muted)">成交單價 / 原幣淨值</label>
+            <input type="number" id="editStxPrice" class="input mt-1 tabular" step="any" oninput="calcEditStockInputs()" />
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="font-bold" style="color:var(--text-muted)">手續費 / 匯費</label>
+            <input type="number" id="editStxFee" class="input mt-1 tabular" step="any" oninput="calcEditStockInputs()" />
+          </div>
+          <div>
+            <label class="font-bold" style="color:var(--text-muted)">證交稅</label>
+            <input type="number" id="editStxTax" class="input mt-1 tabular" step="any" oninput="calcEditStockInputs()" />
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="font-bold" style="color:var(--text-muted)">價金總額</label>
+            <input type="number" id="editStxTotal" class="input mt-1 tabular" step="any" />
+          </div>
+          <div>
+            <label class="font-bold" style="color:var(--text-muted)">實扣 / 實收台幣</label>
+            <input type="number" id="editStxTotalCost" class="input mt-1 tabular font-bold" step="any" />
+          </div>
+        </div>
+        <div>
+          <label class="font-bold" style="color:var(--text-muted)">備註</label>
+          <input type="text" id="editStxNote" class="input mt-1" />
+        </div>
+      </div>
+      <div class="flex gap-2 mt-5">
+        <button onclick="saveStockTxEdit()" class="btn-primary btn flex-1 py-2.5">儲存修改</button>
+        <button onclick="closeModal('stxEditModal')" class="btn flex-1 py-2.5">取消</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="./app.js?v=20261218"></script>
+</body>
+</html>
