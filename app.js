@@ -2528,4 +2528,983 @@ function renderInvestments() {
     totalStockMv += mv;
 
     let pl = 0;
-    if (shares === 0) pl = s.totalSoldIncome + s.totalDividend - s.total
+    if (shares === 0) pl = s.totalSoldIncome + s.totalDividend - s.totalBoughtCost;
+    else pl = mv - costTotal;
+
+    let yld = data.stockYields[s.symbol] || 0;
+    if (yld === 0 && mv > 0 && s.recentOneYearDividend > 0) {
+      yld = (s.recentOneYearDividend / mv) * 100;
+    }
+    if (shares > 0) {
+      if (yld > 0) estTotalYearlyDividend += mv * (yld / 100);
+      else estTotalYearlyDividend += s.recentOneYearDividend;
+    }
+
+    return { symbol: s.symbol, isLocked, shares, avgCost, price, mv, pl, yld };
+  });
+
+  if (sIsCard) {
+    document.getElementById('stocksCardView').innerHTML = processedStocks.map(s => `
+      <div class="pill p-3.5 space-y-1.5 text-xs ${s.shares === 0 ? 'opacity-40' : ''}">
+        <div class="flex justify-between items-center">
+          <div class="bold text-sm">
+            ${s.symbol} ${s.isLocked ? '<span class="text-xs ml-1" title="手動數值">🔓</span>' : ''}
+          </div>
+          <button onclick="openHoldingEditModal('${s.symbol}', '股票')" class="text-xs font-semibold" style="color:var(--text-muted)">設定</button>
+        </div>
+        <div class="flex justify-between items-center tabular">
+          <span class="heavy text-base">${formatMoney(s.mv)}</span>
+          <div>${formatPLHtml(s.pl)}</div>
+        </div>
+        <div class="text-[11px] tabular font-semibold" style="color:var(--text-muted)">
+          股數 ${s.shares.toLocaleString()} · 均價 $${s.avgCost.toFixed(2)} · 現價 $${s.price.toFixed(2)} · 殖利率 ${s.yld > 0 ? s.yld.toFixed(2) + '%' : '--'}
+        </div>
+      </div>
+    `).join('') || '<p class="text-center py-4 text-xs font-semibold" style="color:var(--text-muted)">尚無股票部位</p>';
+  } else {
+    document.getElementById('stocksTableBody').innerHTML = processedStocks.map(s => `
+      <tr class="whitespace-nowrap ${s.shares === 0 ? 'opacity-40' : ''}">
+        <td class="bold">${s.symbol} ${s.isLocked ? '<span class="text-xs" title="手動數值">🔓</span>' : ''}</td>
+        <td class="tabular text-right">${s.shares.toLocaleString()}</td>
+        <td class="tabular text-right">${s.avgCost.toFixed(2)}</td>
+        <td class="tabular text-right">${s.price.toFixed(2)}</td>
+        <td class="tabular heavy text-right">${formatMoney(s.mv)}</td>
+        <td class="tabular text-right">${formatPLHtml(s.pl)}</td>
+        <td class="tabular text-right">${s.yld > 0 ? s.yld.toFixed(2) + '%' : '--'}</td>
+        <td class="text-center">
+          <button onclick="openHoldingEditModal('${s.symbol}', '股票')" class="text-xs font-semibold" style="color:var(--text-muted)">設定</button>
+        </td>
+      </tr>
+    `).join('') || '<tr><td colspan="8" class="text-center py-4 text-xs font-semibold" style="color:var(--text-muted)">尚無股票部位</td></tr>';
+  }
+
+  document.getElementById('stocksTotalValue').textContent = formatMoney(totalStockMv);
+
+  const fIsCard = (data.fundsViewMode || 'table') === 'card';
+  document.getElementById('fundsView_card')?.classList.toggle('active', fIsCard);
+  document.getElementById('fundsView_table')?.classList.toggle('active', !fIsCard);
+  document.getElementById('fundsCardView')?.classList.toggle('hidden', !fIsCard);
+  document.getElementById('fundsTableView')?.classList.toggle('hidden', fIsCard);
+
+  const fOrder = data.fundsSortOrder || 'custom';
+  let sortedFunds = [...funds];
+  if (fOrder === 'name_asc') sortedFunds.sort((a, b) => a.name.localeCompare(b.name));
+  else if (fOrder === 'name_desc') sortedFunds.sort((a, b) => b.name.localeCompare(a.name));
+  else if (fOrder === 'mv_desc') {
+    sortedFunds.sort((a, b) => {
+      const getMv = x => {
+        const ov = data.holdingOverrides[x.name];
+        const un = (ov && ov.isLocked) ? ov.shares : x.units;
+        return un * (data.fundPrices[x.name] || x.latestPrice || 0) * getCurrencyRate(x.currency, data.fundRates[x.name]);
+      };
+      return getMv(b) - getMv(a);
+    });
+  } else if (fOrder === 'units_desc') {
+    sortedFunds.sort((a, b) => {
+      const unA = (data.holdingOverrides[a.name]?.isLocked) ? data.holdingOverrides[a.name].shares : a.units;
+      const unB = (data.holdingOverrides[b.name]?.isLocked) ? data.holdingOverrides[b.name].shares : b.units;
+      return unB - unA;
+    });
+  } else if (fOrder === 'recent_tx') sortedFunds.sort((a, b) => (b.lastTxDate || '').localeCompare(a.lastTxDate || ''));
+
+  if (!data.showClosedFunds) {
+    sortedFunds = sortedFunds.filter(f => {
+      const ov = data.holdingOverrides[f.name];
+      const un = (ov && ov.isLocked) ? ov.shares : f.units;
+      return un > 0;
+    });
+  }
+
+  const processedFunds = sortedFunds.map(f => {
+    const ov = data.holdingOverrides[f.name];
+    const isLocked = ov && ov.isLocked;
+    const units = isLocked ? ov.shares : f.units;
+    const costTotal = isLocked ? ov.cost : f.costTotal;
+
+    const price = data.fundPrices[f.name] !== undefined ? data.fundPrices[f.name] : (f.latestPrice || 0);
+    const rate = getCurrencyRate(f.currency, data.fundRates[f.name]);
+    const avgCost = units > 0 ? (costTotal / units) : 0;
+    const mv = units * price * rate;
+    totalFundMv += mv;
+
+    let pl = 0;
+    if (units === 0) pl = f.totalSoldIncome + f.totalDividend - f.totalBoughtCost;
+    else pl = mv - costTotal;
+
+    return { name: f.name, currency: f.currency, isLocked, units, avgCost, price, rate, mv, pl };
+  });
+
+  if (fIsCard) {
+    document.getElementById('fundsCardView').innerHTML = processedFunds.map(f => `
+      <div class="pill p-3.5 space-y-1.5 text-xs ${f.units === 0 ? 'opacity-40' : ''}">
+        <div class="flex justify-between items-center">
+          <div class="bold text-sm">
+            ${f.name} <span class="badge-closed ml-1">${f.currency}</span> ${f.isLocked ? '<span class="text-xs ml-1" title="手動數值">🔓</span>' : ''}
+          </div>
+          <button onclick="openHoldingEditModal('${f.name}', '基金')" class="text-xs font-semibold" style="color:var(--text-muted)">設定</button>
+        </div>
+        <div class="flex justify-between items-center tabular">
+          <span class="heavy text-base">${formatMoney(f.mv)}</span>
+          <div>${formatPLHtml(f.pl)}</div>
+        </div>
+        <div class="text-[11px] tabular font-semibold" style="color:var(--text-muted)">
+          單位 ${f.units.toFixed(2)} · 均價 $${f.avgCost.toFixed(2)} · 現價 ${f.price.toFixed(2)} · 匯率 ${f.rate.toFixed(4)}
+        </div>
+      </div>
+    `).join('') || '<p class="text-center py-4 text-xs font-semibold" style="color:var(--text-muted)">尚無基金部位</p>';
+  } else {
+    document.getElementById('fundsTableBody').innerHTML = processedFunds.map(f => `
+      <tr class="whitespace-nowrap ${f.units === 0 ? 'opacity-40' : ''}">
+        <td class="bold">${f.name} ${f.isLocked ? '<span class="text-xs" title="手動數值">🔓</span>' : ''}</td>
+        <td>${f.currency}</td>
+        <td class="tabular text-right">${f.units.toFixed(2)}</td>
+        <td class="tabular text-right">${f.avgCost.toFixed(2)}</td>
+        <td class="tabular text-right">${f.price.toFixed(2)}</td>
+        <td class="tabular text-right">${f.rate.toFixed(2)}</td>
+        <td class="tabular heavy text-right">${formatMoney(f.mv)}</td>
+        <td class="tabular text-right">${formatPLHtml(f.pl)}</td>
+        <td class="text-center">
+          <button onclick="openHoldingEditModal('${f.name}', '基金')" class="text-xs font-semibold" style="color:var(--text-muted)">設定</button>
+        </td>
+      </tr>
+    `).join('') || '<tr><td colspan="9" class="text-center py-4 text-xs font-semibold" style="color:var(--text-muted)">尚無基金部位</td></tr>';
+  }
+
+  document.getElementById('fundsTotalValue').textContent = formatMoney(totalFundMv);
+
+  const estMonthly = Math.round(estTotalYearlyDividend / 12);
+  const goal = data.dividendGoal || 10000;
+  const pct = goal > 0 ? Math.min(100, Math.round((estMonthly / goal) * 100)) : 0;
+
+  document.getElementById('estMonthlyDividend').textContent = formatMoney(estMonthly);
+  document.getElementById('dividendTargetDisplay').textContent = formatMoney(goal);
+  document.getElementById('dividendProgressPct').textContent = pct + '%';
+  document.getElementById('dividendProgressBar').style.width = pct + '%';
+  document.getElementById('dividendToggle').classList.toggle('on', data.showDividendGoal !== false);
+  document.getElementById('dividendBody').style.display = (data.showDividendGoal !== false) ? 'block' : 'none';
+}
+
+function onStockSortChange(val) {
+  data.stocksSortOrder = val;
+  saveData();
+  renderInvestments();
+}
+
+function onFundSortChange(val) {
+  data.fundsSortOrder = val;
+  saveData();
+  renderInvestments();
+}
+
+function toggleShowClosedStocks(checked) {
+  data.showClosedStocks = checked;
+  saveData();
+  renderInvestments();
+}
+
+function toggleShowClosedFunds(checked) {
+  data.showClosedFunds = checked;
+  saveData();
+  renderInvestments();
+}
+
+function setHoldingOverrideMode(isManual) {
+  document.getElementById('overrideBtn_auto').classList.toggle('active', !isManual);
+  document.getElementById('overrideBtn_manual').classList.toggle('active', isManual);
+
+  const sharesInput = document.getElementById('editHoldingShares');
+  const costInput = document.getElementById('editHoldingCost');
+  const refText = document.getElementById('holdingLedgerRefText');
+
+  sharesInput.disabled = !isManual;
+  costInput.disabled = !isManual;
+
+  if (isManual) {
+    refText.textContent = '🔓 已解除鎖定，可自由填寫歷史單位數與總投入台幣成本';
+    refText.style.color = 'var(--text)';
+  } else {
+    refText.textContent = '🔒 欄位已鎖定防誤觸（跟隨交易流水帳自動累算）';
+    refText.style.color = 'var(--text-muted)';
+    const sym = document.getElementById('editHoldingSymbol').value;
+    const type = document.getElementById('editHoldingType').value;
+    const computed = computePortfolioFromTransactions();
+    if (type === '股票') {
+      const s = computed.stocks[sym] || { shares: 0, costTotal: 0 };
+      sharesInput.value = s.shares;
+      costInput.value = s.costTotal;
+    } else {
+      const f = computed.funds[sym] || { units: 0, costTotal: 0 };
+      sharesInput.value = f.units;
+      costInput.value = f.costTotal;
+    }
+  }
+}
+
+function openHoldingEditModal(symbol, type) {
+  document.getElementById('editHoldingSymbol').value = symbol;
+  document.getElementById('editHoldingType').value = type;
+  document.getElementById('editHoldingNameDisplay').value = symbol;
+
+  const isStock = type === '股票';
+  document.getElementById('holdingYieldField').classList.toggle('hidden', !isStock);
+  document.getElementById('holdingRateField').classList.toggle('hidden', isStock);
+  document.getElementById('holdingCurrencyField').classList.toggle('hidden', isStock);
+
+  document.getElementById('editHoldingSharesLabel').textContent = isStock ? '持有股數' : '持有單位數';
+  document.getElementById('editHoldingCostLabel').textContent = '總投入成本 (台幣)';
+  document.getElementById('editHoldingPriceLabel').textContent = isStock ? '現價' : '現價 (原幣淨值)';
+
+  const computed = computePortfolioFromTransactions();
+  const ov = data.holdingOverrides[symbol] || { isLocked: false, shares: 0, cost: 0 };
+
+  if (isStock) {
+    const s = computed.stocks[symbol] || { shares: 0, costTotal: 0, latestPrice: 0 };
+    document.getElementById('editHoldingShares').value = ov.isLocked ? ov.shares : s.shares;
+    document.getElementById('editHoldingCost').value = ov.isLocked ? ov.cost : s.costTotal;
+    document.getElementById('editHoldingPrice').value = data.stockPrices[symbol] || s.latestPrice || 0;
+    document.getElementById('editHoldingYield').value = data.stockYields[symbol] || '';
+  } else {
+    const f = computed.funds[symbol] || { units: 0, costTotal: 0, latestPrice: 0, currency: 'USD' };
+    document.getElementById('editHoldingShares').value = ov.isLocked ? ov.shares : f.units;
+    document.getElementById('editHoldingCost').value = ov.isLocked ? ov.cost : f.costTotal;
+    document.getElementById('editHoldingPrice').value = data.fundPrices[symbol] || f.latestPrice || 0;
+    document.getElementById('editHoldingRate').value = data.fundRates[symbol] || getCurrencyRate(f.currency);
+    document.getElementById('editHoldingCurrency').value = data.fundCurrencies[symbol] || f.currency || 'USD';
+  }
+
+  setHoldingOverrideMode(ov.isLocked);
+  openModal('holdingEditModal');
+}
+
+function onEditModalCurrencyChange(cur) {
+  document.getElementById('editHoldingRate').value = getCurrencyRate(cur);
+}
+
+function saveHoldingEdit() {
+  const sym = document.getElementById('editHoldingSymbol').value;
+  const type = document.getElementById('editHoldingType').value;
+  const isManual = document.getElementById('overrideBtn_manual').classList.contains('active');
+
+  if (isManual) {
+    const sh = parseFloat(document.getElementById('editHoldingShares').value) || 0;
+    const co = parseFloat(document.getElementById('editHoldingCost').value) || 0;
+    data.holdingOverrides[sym] = { isLocked: true, shares: sh, cost: co };
+  } else {
+    if (data.holdingOverrides[sym]) {
+      data.holdingOverrides[sym].isLocked = false;
+    }
+  }
+
+  if (type === '股票') {
+    const price = parseFloat(document.getElementById('editHoldingPrice').value);
+    const yld = parseFloat(document.getElementById('editHoldingYield').value);
+    if (!isNaN(price)) data.stockPrices[sym] = price;
+    if (!isNaN(yld)) data.stockYields[sym] = yld;
+  } else {
+    const price = parseFloat(document.getElementById('editHoldingPrice').value);
+    const rate = parseFloat(document.getElementById('editHoldingRate').value);
+    const cur = document.getElementById('editHoldingCurrency').value;
+    if (!isNaN(price)) data.fundPrices[sym] = price;
+    if (!isNaN(rate)) data.fundRates[sym] = rate;
+    if (cur) data.fundCurrencies[sym] = cur;
+  }
+
+  saveData();
+  closeModal('holdingEditModal');
+  renderInvestments();
+  renderDashboard();
+}
+
+function onAssetTypeChange() {
+  document.getElementById('stxTax').value = '0';
+  calcStockInputs();
+}
+
+function onStxTypeChange() {
+  const type = document.getElementById('stxType').value;
+  if (type === '賣出' && document.getElementById('stxAssetType').value === '股票') {
+    const shares = parseFloat(document.getElementById('stxShares').value) || 0;
+    const price = parseFloat(document.getElementById('stxPrice').value) || 0;
+    document.getElementById('stxTax').value = Math.round(shares * price * 0.003);
+  } else {
+    document.getElementById('stxTax').value = '0';
+  }
+  calcStockInputs();
+}
+
+function calcStockInputs() {
+  const shares = parseFloat(document.getElementById('stxShares').value) || 0;
+  const price = parseFloat(document.getElementById('stxPrice').value) || 0;
+  const fee = parseFloat(document.getElementById('stxFee').value) || 0;
+  const tax = parseFloat(document.getElementById('stxTax').value) || 0;
+  const type = document.getElementById('stxType').value;
+  const account = document.getElementById('stxAccount').value;
+  const accCur = detectAccountCurrency(account);
+
+  const total = Math.round(shares * price);
+  document.getElementById('stxTotal').value = total;
+
+  let origNet = total;
+  if (type === '買入') origNet = total + fee;
+  else if (type === '賣出') origNet = total - fee - tax;
+  else if (type === '配息') origNet = total - fee;
+
+  if (accCur !== 'TWD') {
+    const rate = getFxAvgCostRate(accCur);
+    document.getElementById('stxTotalCost').value = Math.max(0, Math.round(origNet * rate));
+  } else {
+    document.getElementById('stxTotalCost').value = Math.max(0, origNet);
+  }
+}
+
+function addStockTransaction() {
+  const date = document.getElementById('stxDate').value || todayStr();
+  const account = document.getElementById('stxAccount').value;
+  const assetType = document.getElementById('stxAssetType').value;
+  const type = document.getElementById('stxType').value;
+  const symbol = document.getElementById('stxSymbol').value.trim();
+  const shares = parseFloat(document.getElementById('stxShares').value) || 0;
+  const price = parseFloat(document.getElementById('stxPrice').value) || 0;
+  const fee = parseFloat(document.getElementById('stxFee').value) || 0;
+  const tax = parseFloat(document.getElementById('stxTax').value) || 0;
+  const total = parseFloat(document.getElementById('stxTotal').value) || 0;
+  const totalCost = parseFloat(document.getElementById('stxTotalCost').value) || 0;
+  const note = document.getElementById('stxNote').value.trim();
+
+  if (!symbol) return alert('請輸入標的代號或名稱');
+  if (shares <= 0 && type !== '配息') return alert('請輸入有效股數');
+
+  const accCur = detectAccountCurrency(account);
+  let origNet = total;
+  if (type === '買入') origNet = total + fee;
+  else if (type === '賣出') origNet = total - fee - tax;
+  else if (type === '配息') origNet = total - fee;
+
+  const linkedTxId = uid();
+  data.stockTransactions.push({
+    id: uid(), date, account, assetType, type, symbol, shares, price, fee, tax, total, totalCost, origNet, accCur, note, linkedTxId
+  });
+
+  if (accCur !== 'TWD' && data.fxCash && data.fxCash[accCur] !== undefined) {
+    if (type === '買入') data.fxCash[accCur] = Math.max(0, (data.fxCash[accCur] || 0) - origNet);
+    else data.fxCash[accCur] = (data.fxCash[accCur] || 0) + origNet;
+    if (assetType === '基金' && !data.fundCurrencies[symbol]) data.fundCurrencies[symbol] = accCur;
+  } else {
+    let txAmt = type === '買入' ? -totalCost : totalCost;
+    data.accounts[account] = (data.accounts[account] || 0) + txAmt;
+  }
+
+  let txAmt = type === '買入' ? -totalCost : totalCost;
+  let txCat = type === '買入' ? '投' : (type === '賣出' ? '折' : '息');
+
+  data.transactions.push({
+    id: linkedTxId, date, name: `${symbol}（${type}）`,
+    amount: accCur !== 'TWD' ? 0 : txAmt,
+    category: accCur !== 'TWD' ? '轉帳/換匯' : txCat,
+    account, necessary: 'necessary',
+    note: `${shares}股 @ ${price} ${accCur} ${note}`,
+    envelopeId: '', projectId: '', receipt: ''
+  });
+
+  saveData();
+  document.getElementById('stxSymbol').value = '';
+  document.getElementById('stxShares').value = '';
+  document.getElementById('stxPrice').value = '';
+  document.getElementById('stxTotal').value = '';
+  document.getElementById('stxTotalCost').value = '';
+  document.getElementById('stxNote').value = '';
+  renderStockTransactions();
+  renderInvestments();
+  renderDashboard();
+  renderTransactions();
+}
+
+function openStockTxEditModal(id) {
+  const t = data.stockTransactions.find(x => x.id === id);
+  if (!t) return;
+  document.getElementById('editStxId').value = t.id;
+  document.getElementById('editStxDate').value = t.date;
+  document.getElementById('editStxAccount').value = t.account;
+  document.getElementById('editStxAssetType').value = t.assetType || '股票';
+  document.getElementById('editStxType').value = t.type;
+  document.getElementById('editStxSymbol').value = t.symbol;
+  document.getElementById('editStxShares').value = t.shares;
+  document.getElementById('editStxPrice').value = t.price;
+  document.getElementById('editStxFee').value = t.fee;
+  document.getElementById('editStxTax').value = t.tax;
+  document.getElementById('editStxTotal').value = t.total;
+  document.getElementById('editStxTotalCost').value = t.totalCost !== undefined ? t.totalCost : t.total;
+  document.getElementById('editStxNote').value = t.note || '';
+  openModal('stxEditModal');
+}
+
+function calcEditStockInputs() {
+  const shares = parseFloat(document.getElementById('editStxShares').value) || 0;
+  const price = parseFloat(document.getElementById('editStxPrice').value) || 0;
+  const fee = parseFloat(document.getElementById('editStxFee').value) || 0;
+  const tax = parseFloat(document.getElementById('editStxTax').value) || 0;
+  const type = document.getElementById('editStxType').value;
+  const account = document.getElementById('editStxAccount').value;
+  const accCur = detectAccountCurrency(account);
+
+  const total = Math.round(shares * price);
+  document.getElementById('editStxTotal').value = total;
+
+  let origNet = total;
+  if (type === '買入') origNet = total + fee;
+  else if (type === '賣出') origNet = total - fee - tax;
+  else if (type === '配息') origNet = total - fee;
+
+  if (accCur !== 'TWD') {
+    const rate = getFxAvgCostRate(accCur);
+    document.getElementById('editStxTotalCost').value = Math.max(0, Math.round(origNet * rate));
+  } else {
+    document.getElementById('editStxTotalCost').value = Math.max(0, origNet);
+  }
+}
+
+function saveStockTxEdit() {
+  const id = document.getElementById('editStxId').value;
+  const t = data.stockTransactions.find(x => x.id === id);
+  if (!t) return;
+
+  const oldCur = t.accCur || detectAccountCurrency(t.account);
+  const oldOrigNet = t.origNet !== undefined ? t.origNet : t.total;
+  if (oldCur !== 'TWD' && data.fxCash && data.fxCash[oldCur] !== undefined) {
+    if (t.type === '買入') data.fxCash[oldCur] = (data.fxCash[oldCur] || 0) + oldOrigNet;
+    else data.fxCash[oldCur] = Math.max(0, (data.fxCash[oldCur] || 0) - oldOrigNet);
+  } else {
+    const oldCost = t.totalCost !== undefined ? t.totalCost : t.total;
+    const oldAmt = t.type === '買入' ? -oldCost : oldCost;
+    data.accounts[t.account] = (data.accounts[t.account] || 0) - oldAmt;
+  }
+
+  const newDate = document.getElementById('editStxDate').value || todayStr();
+  const newAccount = document.getElementById('editStxAccount').value;
+  const newAssetType = document.getElementById('editStxAssetType').value;
+  const newType = document.getElementById('editStxType').value;
+  const newSymbol = document.getElementById('editStxSymbol').value.trim();
+  const newShares = parseFloat(document.getElementById('editStxShares').value) || 0;
+  const newPrice = parseFloat(document.getElementById('editStxPrice').value) || 0;
+  const newFee = parseFloat(document.getElementById('editStxFee').value) || 0;
+  const newTax = parseFloat(document.getElementById('editStxTax').value) || 0;
+  const newTotal = parseFloat(document.getElementById('editStxTotal').value) || 0;
+  const newTotalCost = parseFloat(document.getElementById('editStxTotalCost').value) || 0;
+  const newNote = document.getElementById('editStxNote').value.trim();
+
+  const newCur = detectAccountCurrency(newAccount);
+  let newOrigNet = newTotal;
+  if (newType === '買入') newOrigNet = newTotal + newFee;
+  else if (newType === '賣出') newOrigNet = newTotal - newFee - newTax;
+  else if (newType === '配息') newOrigNet = newTotal - newFee;
+
+  if (newCur !== 'TWD' && data.fxCash && data.fxCash[newCur] !== undefined) {
+    if (newType === '買入') data.fxCash[newCur] = Math.max(0, (data.fxCash[newCur] || 0) - newOrigNet);
+    else data.fxCash[newCur] = (data.fxCash[newCur] || 0) + newOrigNet;
+  } else {
+    const newTxAmt = newType === '買入' ? -newTotalCost : newTotalCost;
+    data.accounts[newAccount] = (data.accounts[newAccount] || 0) + newTxAmt;
+  }
+
+  const linkedTx = data.transactions.find(x => t.linkedTxId && x.id === t.linkedTxId);
+  if (linkedTx) {
+    let newTxAmt = newType === '買入' ? -newTotalCost : newTotalCost;
+    let newCat = newType === '買入' ? '投' : (newType === '賣出' ? '折' : '息');
+
+    linkedTx.date = newDate;
+    linkedTx.account = newAccount;
+    linkedTx.name = `${newSymbol}（${newType}）`;
+    linkedTx.amount = newCur !== 'TWD' ? 0 : newTxAmt;
+    linkedTx.category = newCur !== 'TWD' ? '轉帳/換匯' : newCat;
+    linkedTx.note = `${newShares}股 @ ${newPrice} ${newCur} ${newNote}`;
+  }
+
+  t.date = newDate;
+  t.account = newAccount;
+  t.assetType = newAssetType;
+  t.type = newType;
+  t.symbol = newSymbol;
+  t.shares = newShares;
+  t.price = newPrice;
+  t.fee = newFee;
+  t.tax = newTax;
+  t.total = newTotal;
+  t.totalCost = newTotalCost;
+  t.origNet = newOrigNet;
+  t.accCur = newCur;
+  t.note = newNote;
+
+  saveData();
+  closeModal('stxEditModal');
+  renderStockTransactions();
+  renderInvestments();
+  renderDashboard();
+  renderTransactions();
+}
+
+function deleteStockTransaction(id) {
+  if (!confirm('確定刪除此交易？關聯的記帳明細將同步刪除且帳戶回滾')) return;
+  const t = data.stockTransactions.find(x => x.id === id);
+  if (!t) return;
+
+  const oldCur = t.accCur || detectAccountCurrency(t.account);
+  const oldOrigNet = t.origNet !== undefined ? t.origNet : t.total;
+  if (oldCur !== 'TWD' && data.fxCash && data.fxCash[oldCur] !== undefined) {
+    if (t.type === '買入') data.fxCash[oldCur] = (data.fxCash[oldCur] || 0) + oldOrigNet;
+    else data.fxCash[oldCur] = Math.max(0, (data.fxCash[oldCur] || 0) - oldOrigNet);
+  } else {
+    const oldCost = t.totalCost !== undefined ? t.totalCost : t.total;
+    const oldAmt = t.type === '買入' ? -oldCost : oldCost;
+    data.accounts[t.account] = (data.accounts[t.account] || 0) - oldAmt;
+  }
+
+  if (t.linkedTxId) {
+    data.transactions = data.transactions.filter(x => x.id !== t.linkedTxId);
+  }
+  data.stockTransactions = data.stockTransactions.filter(x => x.id !== id);
+  saveData();
+  renderStockTransactions();
+  renderInvestments();
+  renderDashboard();
+  renderTransactions();
+}
+
+function openAccountEditModal() {
+  const container = document.getElementById('accountEditFields');
+  container.innerHTML = (data.accountList || DEFAULT_ACCOUNTS).map((name, idx) => `
+    <div class="flex items-center gap-2 drag-item" draggable="true" data-index="${idx}">
+      <span class="drag-handle text-base select-none px-1" style="color:var(--text-muted)">⠿</span>
+      <input type="text" class="input flex-1 py-1 px-3 text-xs" value="${name}" data-old-name="${name}" onchange="renameAccount('${name}', this.value)" />
+      <input type="number" class="input w-28 py-1 px-3 text-xs tabular" value="${data.accounts[name] || 0}" onchange="updateAccountBalance('${name}', this.value)" />
+      <button onclick="deleteAccount('${name}')" class="font-bold text-xs px-2" style="color:var(--text-muted)">刪除</button>
+    </div>
+  `).join('');
+
+  setupAccountDragAndDrop();
+
+  FX_CURRENCIES.forEach(c => {
+    const inp = document.getElementById('fxCashInput_' + c);
+    if (inp) inp.value = (data.fxCash && data.fxCash[c]) || 0;
+  });
+
+  openModal('accountModal');
+}
+
+function setupAccountDragAndDrop() {
+  const container = document.getElementById('accountEditFields');
+  let draggedEl = null;
+
+  container.querySelectorAll('.drag-item').forEach(el => {
+    el.addEventListener('dragstart', (e) => {
+      draggedEl = el;
+      el.classList.add('dragging');
+      e.dataTransfer.effectAllowed = 'move';
+    });
+    el.addEventListener('dragend', () => {
+      if (draggedEl) draggedEl.classList.remove('dragging');
+      draggedEl = null;
+    });
+    el.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      const target = e.target.closest('.drag-item');
+      if (target && target !== draggedEl) {
+        const rect = target.getBoundingClientRect();
+        const next = (e.clientY - rect.top) / (rect.bottom - rect.top) > 0.5;
+        container.insertBefore(draggedEl, next ? target.nextSibling : target);
+      }
+    });
+  });
+}
+
+function renameAccount(oldName, newName) {
+  newName = newName.trim();
+  if (!newName || newName === oldName) return;
+  if (data.accounts[newName] !== undefined) return alert('帳戶名稱已存在');
+
+  const idx = data.accountList.indexOf(oldName);
+  if (idx !== -1) data.accountList[idx] = newName;
+  data.accounts[newName] = data.accounts[oldName];
+  delete data.accounts[oldName];
+
+  data.transactions.forEach(t => {
+    if (t.account === oldName) t.account = newName;
+    if (t.toAccount === oldName) t.toAccount = newName;
+  });
+  data.stockTransactions.forEach(t => { if (t.account === oldName) t.account = newName; });
+  data.fixedItems.forEach(f => { if (f.account === oldName) f.account = newName; });
+  data.freelances.forEach(f => { if (f.account === oldName) f.account = newName; });
+  data.fxExchanges.forEach(x => {
+    if (x.fromAcc === oldName) x.fromAcc = newName;
+    if (x.toAcc === oldName) x.toAcc = newName;
+  });
+}
+
+function updateAccountBalance(name, val) {
+  data.accounts[name] = parseFloat(val) || 0;
+}
+
+function addNewAccount() {
+  const name = document.getElementById('newAccountName').value.trim();
+  if (!name) return;
+  if (data.accounts[name] !== undefined) return alert('帳戶已存在');
+  data.accountList.push(name);
+  data.accounts[name] = 0;
+  document.getElementById('newAccountName').value = '';
+  openAccountEditModal();
+}
+
+function deleteAccount(name) {
+  if (!confirm(`確定刪除「${name}」？`)) return;
+  data.accountList = data.accountList.filter(a => a !== name);
+  delete data.accounts[name];
+  openAccountEditModal();
+}
+
+function saveAccounts() {
+  const container = document.getElementById('accountEditFields');
+  const newList = [];
+  container.querySelectorAll('.drag-item').forEach(el => {
+    const input = el.querySelector('input[data-old-name]');
+    if (input) newList.push(input.value.trim());
+  });
+  if (newList.length) data.accountList = newList;
+
+  if (!data.fxCash) data.fxCash = {};
+  FX_CURRENCIES.forEach(c => {
+    const val = parseFloat(document.getElementById('fxCashInput_' + c).value);
+    data.fxCash[c] = isNaN(val) ? 0 : val;
+  });
+
+  saveData();
+  closeModal('accountModal');
+  populateAllAccountSelects();
+  renderDashboard();
+}
+
+// 財政部電子發票大平台 CSV 匯入
+function importInvoiceCSV(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+
+  const reader = new FileReader();
+  reader.onload = function(e) {
+    const buffer = e.target.result;
+    let text = new TextDecoder('utf-8').decode(buffer);
+    if (text.includes('\uFFFD')) {
+      text = new TextDecoder('big5').decode(buffer);
+    }
+
+    const splitCSV = (line) => {
+      const cols = [];
+      let cur = '', inQuotes = false;
+      for (let ch of line) {
+        if (ch === '"') { inQuotes = !inQuotes; }
+        else if (ch === ',' && !inQuotes) { cols.push(cur.trim()); cur = ''; }
+        else { cur += ch; }
+      }
+      cols.push(cur.trim());
+      return cols.map(c => c.replace(/^["']|["']$/g, '').trim());
+    };
+
+    const normalizeDate = (raw) => {
+      if (!raw) return null;
+      const s = raw.replace(/["'\s]/g, '');
+      let m = s.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
+      if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+      m = s.match(/^(\d{4})(\d{2})(\d{2})$/);
+      if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+      m = s.match(/^(\d{2,3})[-/](\d{1,2})[-/](\d{1,2})$/);
+      if (m) return `${parseInt(m[1], 10) + 1911}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+      m = s.match(/^(\d{3})(\d{2})(\d{2})$/);
+      if (m) return `${parseInt(m[1], 10) + 1911}-${m[2]}-${m[3]}`;
+      return null;
+    };
+
+    const cleanStoreName = (raw) => {
+      if (!raw) return '';
+      let s = raw.replace(/股份有限公司|有限公司/g, '').trim();
+      if (s.startsWith('統一超商')) return '統一超商';
+      if (s.startsWith('全家便利商店')) return '全家';
+      if (s.startsWith('萊爾富')) return '萊爾富';
+      if (s.startsWith('全聯實業') || s.startsWith('全聯')) return '全聯';
+      if (s.startsWith('家福') || s.startsWith('家樂福')) return '家樂福';
+      if (s.startsWith('好市多')) return '好市多';
+      if (s.startsWith('寶雅')) return '寶雅';
+      if (s.startsWith('屈臣氏')) return '屈臣氏';
+      if (s.startsWith('康是美')) return '康是美';
+      s = s.replace(/(台灣|台北|新北|桃園|台中|台南|高雄|縣|市).*?(分公司|門市|店|營業所)$/, '');
+      s = s.replace(/(實業|企業|國際|科技|百貨)$/, '');
+      return s.trim() || raw.trim();
+    };
+
+    const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+    if (lines.length < 2) {
+      alert('檔案內容為空');
+      return;
+    }
+
+    const header = splitCSV(lines[0]);
+    const colDate = header.findIndex(h => h.includes('發票日期')) !== -1 ? header.findIndex(h => h.includes('發票日期')) : 1;
+    const colInv = header.findIndex(h => h.includes('發票號碼')) !== -1 ? header.findIndex(h => h.includes('發票號碼')) : 2;
+    const colTotalAmt = header.findIndex(h => h.includes('發票金額')) !== -1 ? header.findIndex(h => h.includes('發票金額')) : 3;
+    const colStatus = header.findIndex(h => h.includes('發票狀態')) !== -1 ? header.findIndex(h => h.includes('發票狀態')) : 4;
+    const colStore = header.findIndex(h => h.includes('賣方名稱')) !== -1 ? header.findIndex(h => h.includes('賣方名稱')) : 7;
+    const colFirstItem = header.findIndex(h => h.includes('品名')) !== -1 ? header.findIndex(h => h.includes('品名')) : 14;
+
+    const secondItemIdx = header.findIndex((h, idx) => idx > colFirstItem && h.includes('品名'));
+    const stride = secondItemIdx !== -1 ? (secondItemIdx - colFirstItem) : 4;
+
+    let qtyOffset = -1;
+    let priceOffset = -1;
+    let subOffset = -1;
+    for (let offset = 1; offset < stride; offset++) {
+      const h = (header[colFirstItem + offset] || '').replace(/\s+/g, '');
+      if (h.includes('數量') || h === '數量') qtyOffset = offset;
+      else if (h.includes('單價') || h === '單價') priceOffset = offset;
+      else if (h.includes('小計') || h.includes('金額') || h.includes('總價')) subOffset = offset;
+    }
+
+    const defaultAccount = (data.accountList || []).includes('他人支付') ? '他人支付' : ((data.accountList && data.accountList[0]) || '現金');
+    let count = 0;
+
+    for (let i = 1; i < lines.length; i++) {
+      const cols = splitCSV(lines[i]);
+      if (cols.length < 8) continue;
+
+      const status = cols[colStatus] || '';
+      if (status.includes('作廢')) continue;
+
+      const date = normalizeDate(cols[colDate]);
+      const invNum = cols[colInv] || '';
+      const store = cleanStoreName(cols[colStore]);
+      const totalInvoiceAmt = parseFloat((cols[colTotalAmt] || '0').replace(/,/g, '')) || 0;
+
+      if (!date || totalInvoiceAmt === 0) continue;
+
+      const extractedItems = [];
+      for (let k = colFirstItem; k < cols.length; k += stride) {
+        const itemName = (cols[k] || '').trim();
+        if (!itemName) continue;
+
+        let rawItemAmt = NaN;
+        if (subOffset !== -1) rawItemAmt = parseFloat((cols[k + subOffset] || '').replace(/,/g, ''));
+        if (isNaN(rawItemAmt) || rawItemAmt === 0) {
+          for (let offset = stride - 1; offset >= 1; offset--) {
+            if (offset === qtyOffset || offset === priceOffset) continue;
+            const val = parseFloat((cols[k + offset] || '').replace(/,/g, ''));
+            if (!isNaN(val) && val !== 0) { rawItemAmt = val; break; }
+          }
+        }
+
+        let qty = 1;
+        if (qtyOffset !== -1) {
+          const parsedQty = parseFloat((cols[k + qtyOffset] || '1').replace(/,/g, ''));
+          if (!isNaN(parsedQty) && parsedQty > 0) qty = parsedQty;
+        } else if (priceOffset !== -1 && !isNaN(rawItemAmt)) {
+          const unitPrice = parseFloat((cols[k + priceOffset] || '0').replace(/,/g, ''));
+          if (unitPrice > 0 && Math.abs(rawItemAmt) > unitPrice) {
+            const calcQty = Math.round(Math.abs(rawItemAmt) / unitPrice);
+            if (calcQty > 1) qty = calcQty;
+          }
+        } else {
+          for (let offset = 1; offset < stride; offset++) {
+            const val = parseFloat((cols[k + offset] || '').replace(/,/g, ''));
+            if (!isNaN(val) && val > 1 && Number.isInteger(val) && val <= 99 && val !== Math.abs(rawItemAmt)) { qty = val; break; }
+          }
+        }
+
+        extractedItems.push({ name: itemName, qty, rawAmount: isNaN(rawItemAmt) ? 0 : rawItemAmt });
+      }
+
+      if (extractedItems.length > 0) {
+        for (let item of extractedItems) {
+          const rawAmt = item.rawAmount !== 0 ? item.rawAmount : (extractedItems.length === 1 ? totalInvoiceAmt : 0);
+          if (rawAmt === 0) continue;
+
+          const txAmount = -rawAmt;
+          const isDiscount = txAmount > 0 || item.name.includes('折扣') || item.name.includes('折讓');
+          const alreadyHasQty = /[×xX*]\s*\d+$/.test(item.name);
+          const title = (item.qty > 1 && !isDiscount && !alreadyHasQty) ? `${item.name} × ${item.qty}` : item.name;
+
+          data.transactions.push({
+            id: uid(), date, name: title, amount: txAmount,
+            category: isDiscount ? '折' : '雜',
+            account: defaultAccount, necessary: 'necessary', note: store,
+            envelopeId: '', projectId: '', receipt: ''
+          });
+          data.accounts[defaultAccount] = (data.accounts[defaultAccount] || 0) + txAmount;
+          count++;
+        }
+      } else {
+        const txAmount = -totalInvoiceAmt;
+        const title = store || invNum || '電子發票';
+        data.transactions.push({
+          id: uid(), date, name: title, amount: txAmount,
+          category: '雜', account: defaultAccount, necessary: 'necessary', note: '',
+          envelopeId: '', projectId: '', receipt: ''
+        });
+        data.accounts[defaultAccount] = (data.accounts[defaultAccount] || 0) + txAmount;
+        count++;
+      }
+    }
+
+    saveData();
+    renderTransactions();
+    renderDashboard();
+    alert(`🎉 成功匯入 ${count} 筆發票消費明細（預設帳戶：${defaultAccount}）！`);
+  };
+  reader.readAsArrayBuffer(file);
+  event.target.value = '';
+}
+
+async function updateFxRates() {
+  try {
+    const res = await fetch('https://open.er-api.com/v6/latest/USD');
+    const json = await res.json();
+    if (json && json.rates && json.rates.TWD) {
+      const usdToTwd = json.rates.TWD;
+      if (!data.fxRates) data.fxRates = {};
+      data.fxRates.USD = usdToTwd;
+      ['JPY', 'CNY', 'KRW', 'EUR', 'GBP'].forEach(c => {
+        if (json.rates[c]) data.fxRates[c] = usdToTwd / json.rates[c];
+      });
+      saveData();
+      renderFxPage();
+      renderDashboard();
+      return true;
+    }
+  } catch (e) {}
+  return false;
+}
+
+async function updateStockPrices() {
+  const computed = computePortfolioFromTransactions();
+  const symbols = Object.keys(computed.stocks);
+  if (!symbols.length) return true;
+
+  for (let sym of symbols) {
+    try {
+      const targetUrl = `https://query1.finance.yahoo.com/v8/finance/chart/${sym}.TW`;
+      const proxyUrl = `https://api.allorigins.win/raw?url=${encodeURIComponent(targetUrl)}`;
+      const res = await fetch(proxyUrl);
+      const json = await res.json();
+      const curPrice = json?.chart?.result?.[0]?.meta?.regularMarketPrice;
+      if (curPrice) { data.stockPrices[sym] = curPrice; }
+    } catch (err) {}
+  }
+  saveData();
+  renderInvestments();
+  renderDashboard();
+  return true;
+}
+
+function promptDividendGoal() {
+  const cur = data.dividendGoal || 10000;
+  const input = prompt('請輸入每月預估股息目標金額：', cur);
+  if (input !== null) {
+    const val = parseFloat(input);
+    if (!isNaN(val) && val > 0) {
+      data.dividendGoal = val;
+      saveData();
+      renderInvestments();
+    }
+  }
+}
+
+function toggleDividendDisplay() {
+  data.showDividendGoal = !data.showDividendGoal;
+  saveData();
+  renderInvestments();
+}
+
+function toggleTitheDisplay() {
+  data.showTithe = !data.showTithe;
+  saveData();
+  renderDashboard();
+}
+
+function toggleBudgetMode() {
+  data.budgetIncludeInvest = !data.budgetIncludeInvest;
+  document.getElementById('budgetToggle').classList.toggle('on', data.budgetIncludeInvest);
+  saveData();
+  renderDashboard();
+}
+
+function saveMonthlyBudget() {
+  const val = parseFloat(document.getElementById('monthlyBudgetInput').value);
+  data.monthlyBudget = isNaN(val) ? 0 : val;
+  saveData();
+  renderDashboard();
+}
+
+function setChartTimeRange(range) {
+  data.chartTimeRange = range;
+  ['chartRangeMonth', 'chartRangeYear', 'chartRangeAll'].forEach(id => {
+    const btn = document.getElementById(id);
+    if (btn) btn.classList.remove('active');
+  });
+  const activeBtn = document.getElementById('chartRange' + range.charAt(0).toUpperCase() + range.slice(1));
+  if (activeBtn) activeBtn.classList.add('active');
+  saveData();
+  renderCharts();
+}
+
+function toggleChartsInvestMode() {
+  data.chartsIncludeInvest = !data.chartsIncludeInvest;
+  document.getElementById('chartsIncludeInvestToggle').classList.toggle('on', data.chartsIncludeInvest);
+  saveData();
+  renderCharts();
+}
+
+function exportData() {
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = '資產財務備份_' + todayStr() + '.json';
+  a.click();
+}
+
+function importData(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+
+  const reader = new FileReader();
+  reader.onload = function(e) {
+    try {
+      const incoming = JSON.parse(e.target.result);
+      data = Object.assign({}, DEFAULT_DATA, incoming);
+      saveData();
+      loadData();
+      populateAllAccountSelects();
+      populateProjectSelect();
+      populateFreelanceCategorySelect();
+      switchTab('dashboard');
+      alert('已依照匯入檔案完全覆蓋更新！所有接案與帳戶餘額已完整還原！');
+    } catch (err) {
+      alert('解析失敗：' + err.message);
+    }
+  };
+  reader.readAsText(file);
+  event.target.value = '';
+}
+
+function resetAllData() {
+  if (!confirm('確定要清除全部資料？此動作無法復原！')) return;
+  data = JSON.parse(JSON.stringify(DEFAULT_DATA));
+  saveData();
+  populateAllAccountSelects();
+  populateProjectSelect();
+  populateFreelanceCategorySelect();
+  switchTab('dashboard');
+  alert('已重置為初始狀態');
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  initTheme();
+  loadData();
+  populateAllAccountSelects();
+  populateProjectSelect();
+  populateFreelanceCategorySelect();
+  switchTab('dashboard');
+});
