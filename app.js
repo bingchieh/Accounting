@@ -3508,3 +3508,94 @@ document.addEventListener('DOMContentLoaded', () => {
   populateFreelanceCategorySelect();
   switchTab('dashboard');
 });
+async function importBrokerImageAI(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+
+  let apiKey = safeGetItem('pf_gemini_api_key');
+  if (!apiKey) {
+    apiKey = prompt('請輸入你的 Gemini API Key（只會存在你的瀏覽器本機，不會上傳到其他地方）：');
+    if (!apiKey || !apiKey.trim()) {
+      event.target.value = '';
+      return;
+    }
+    apiKey = apiKey.trim();
+    safeSetItem('pf_gemini_api_key', apiKey);
+  }
+
+  try {
+    const base64Data = await compressImage(file, 1600, 0.9);
+    const pureBase64 = base64Data.split(',')[1];
+
+    const promptText = `這是一張台灣券商（如國泰證券）的對帳單截圖。請擷取所有「買賣交易明細」，並嚴格只回傳一個 JSON 陣列，不要有任何 Markdown 標記或其他文字。每個物件包含以下欄位：
+- symbol: 股票代號或名稱（字串，若有代號優先填代號）
+- rawName: 截圖上的原始中文股名
+- type: "買入" 或 "賣出"
+- shares: 股數（數字）
+- price: 成交單價（數字）
+- total: 成交價金（數字）
+- fee: 手續費（數字，沒有填 0）
+- tax: 交易稅（數字，沒有填 0）`;
+
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{
+          parts: [
+            { text: promptText },
+            { inline_data: { mime_type: 'image/jpeg', data: pureBase64 } }
+          ]
+        }]
+      })
+    });
+
+    const json = await res.json();
+    const rawReply = json?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    const cleanedJson = rawReply.replace(/```json|```/g, '').trim();
+    const parsed = JSON.parse(cleanedJson);
+
+    if (!Array.isArray(parsed) || !parsed.length) {
+      alert('AI 沒有在圖片中偵測到有效的交易明細，請確認截圖是否清晰。');
+      event.target.value = '';
+      return;
+    }
+
+    const defaultAcc = document.getElementById('stxAccount')?.value || ((data.accountList || []).includes('國泰') ? '國泰' : data.accountList[0]);
+    const preview = parsed.map((p, i) => `${i + 1}. [${p.type}] ${p.symbol} ${p.shares}股 @${p.price} (手續費$${p.fee})`).join('\n');
+    if (!confirm(`AI 辨識出 ${parsed.length} 筆交易（將入帳至「${defaultAcc}」）：\n\n${preview}\n\n是否確定匯入？`)) {
+      event.target.value = '';
+      return;
+    }
+
+    const date = document.getElementById('stxDate')?.value || todayStr();
+    parsed.forEach(p => {
+      const totalCost = p.type === '買入' ? (p.total + p.fee) : (p.total - p.fee - p.tax);
+      const linkedTxId = uid();
+      data.stockTransactions.push({
+        id: uid(), date, account: defaultAcc, assetType: '股票', type: p.type,
+        symbol: p.symbol, shares: p.shares, price: p.price, fee: p.fee, tax: p.tax,
+        total: p.total, totalCost, origNet: totalCost, accCur: 'TWD',
+        note: `截圖AI匯入 (${p.rawName || p.symbol})`, linkedTxId
+      });
+      const txAmt = p.type === '買入' ? -totalCost : totalCost;
+      data.accounts[defaultAcc] = (data.accounts[defaultAcc] || 0) + txAmt;
+      data.transactions.push({
+        id: linkedTxId, date, name: `${p.symbol}（${p.type}）`,
+        amount: txAmt, category: p.type === '買入' ? '投' : '折',
+        account: defaultAcc, necessary: 'necessary',
+        note: `${p.shares}股 @ ${p.price} TWD 截圖AI匯入`, envelopeId: '', projectId: '', receipt: ''
+      });
+    });
+
+    saveData();
+    renderStockTransactions();
+    renderInvestments();
+    renderDashboard();
+    renderTransactions();
+    alert(`🎉 成功匯入 ${parsed.length} 筆交易！`);
+  } catch (err) {
+    alert('辨識失敗：' + err.message + '\n（請確認 API Key 是否正確，或截圖是否包含完整交易欄位）');
+  }
+  event.target.value = '';
+}
