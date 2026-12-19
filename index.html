@@ -76,7 +76,6 @@
       <div class="card p-5 space-y-4">
         <div class="flex items-center justify-between">
           <h2 class="bold text-base">當月預算控制</h2>
-          <span class="text-xs font-bold" style="color:var(--text-muted)">純日常花費</span>
         </div>
 
         <div class="space-y-3">
@@ -125,31 +124,32 @@
 
       <!-- 萬用比例計算機（可收合） -->
       <div class="card p-5 space-y-3">
-        <div class="flex items-center justify-between">
+        <div class="flex items-center justify-between gap-2">
           <button onclick="toggleDashCalc()" class="flex items-center gap-1.5 bold text-base text-left">
             <span id="dashCalcArrow">▶</span> 比例計算機
           </button>
-          <button onclick="openCalcPresetModal()" class="btn text-xs px-3 py-1">管理項目</button>
+          <div class="flex items-center gap-2 shrink-0">
+            <button onclick="openCalcPresetModal()" class="btn text-xs px-3 py-1.5">管理項目</button>
+            <button onclick="applyCalcToTx()" class="btn text-xs px-3 py-1.5">帶入記帳</button>
+          </div>
         </div>
-        <div id="dashCalcBody" class="hidden space-y-3 pt-1">
+        <div id="dashCalcBody" class="hidden pt-1">
           <div class="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
             <div class="sm:col-span-5">
               <label class="text-xs font-bold" style="color:var(--text-muted)">金額</label>
-              <input type="number" id="calcAmountInput" class="input mt-1 tabular text-sm" placeholder="輸入金額..." oninput="updateRatioCalc()" />
+              <input type="number" id="calcAmountInput" class="input mt-1 tabular text-sm h-11" placeholder="輸入金額..." oninput="updateRatioCalc()" />
             </div>
             <div class="sm:col-span-4">
               <label class="text-xs font-bold" style="color:var(--text-muted)">項目 / 比例</label>
-              <select id="calcPresetSelect" class="input mt-1 text-xs" onchange="updateRatioCalc()"></select>
+              <select id="calcPresetSelect" class="input mt-1 text-xs h-11" onchange="updateRatioCalc()"></select>
             </div>
             <div class="sm:col-span-3">
               <label class="text-xs font-bold" style="color:var(--text-muted)">計算結果</label>
-              <div class="input mt-1 tabular heavy text-sm text-right" style="background:var(--bg)" id="calcResultDisplay">$0</div>
+              <div class="input mt-1 tabular heavy text-sm h-11 flex items-center justify-end" style="background:var(--bg)" id="calcResultDisplay">$0</div>
             </div>
           </div>
-          <button onclick="applyCalcToTx()" class="btn-secondary btn w-full py-2 text-xs">將結果帶入「記帳」金額</button>
         </div>
       </div>
-    </section>
 
     <!-- 記帳 -->
     <section id="tab-transactions" class="tab-content space-y-4">
@@ -342,7 +342,7 @@
       <!-- 股票區塊 -->
       <div class="card p-5">
         <div class="flex items-center justify-between mb-3 flex-wrap gap-2">
-          <h2 class="bold text-base">ETF / 股票</h2>
+          <h2 class="bold text-base">ETF / 股票 <span id="stocksTotalValue" class="tabular heavy text-sm ml-2" style="color:var(--text-muted)">$0</span></h2>
           <div class="flex items-center gap-2 flex-wrap">
             <div class="btn-capsule-group">
               <button id="stocksView_card" onclick="setStocksViewMode('card')" class="btn-capsule-item">卡片</button>
@@ -386,7 +386,7 @@
       <!-- 基金區塊 -->
       <div class="card p-5">
         <div class="flex items-center justify-between mb-3 flex-wrap gap-2">
-          <h2 class="bold text-base">基金</h2>
+          <h2 class="bold text-base">基金 <span id="fundsTotalValue" class="tabular heavy text-sm ml-2" style="color:var(--text-muted)">$0</span></h2>
           <div class="flex items-center gap-2 flex-wrap">
             <div class="btn-capsule-group">
               <button id="fundsView_card" onclick="setFundsViewMode('card')" class="btn-capsule-item">卡片</button>
@@ -424,8 +424,7 @@
             </thead>
             <tbody id="fundsTableBody"></tbody>
           </table>
-        </div>
-        <p class="text-xs bold mt-3">總市值 <span id="fundsTotalValue" class="tabular heavy">$0</span></p>
+        </div>       
       </div>
     </section>
 
@@ -553,12 +552,12 @@
                 <th class="px-2">類別</th>
                 <th class="px-3">標的</th>
                 <th class="px-3 text-right">股數/單位</th>
-                <th class="px-3 text-right">累積股數</th>
                 <th class="px-3 text-right">單價</th>
                 <th class="px-3 text-right">價金</th>
                 <th class="px-3 text-right">手續費/匯費</th>
                 <th class="px-3 text-right">證交稅</th>
                 <th class="px-3 text-right">實扣/實收</th>
+		<th class="px-3 text-right">累積股數</th>
                 <th class="px-3 text-center">操作</th>
               </tr>
             </thead>
@@ -851,13 +850,11 @@
       </div>
 
       <!-- 5. 什一奉獻（方案一：時間區間歸零法） -->
-      <div class="card p-5 space-y-3" id="titheCardSection">
-        <div class="flex items-center justify-between">
-          <h2 class="bold text-base">什一奉獻</h2>
-          <div class="flex items-center gap-2 text-xs font-bold">
-            <span style="color:var(--text-muted)">顯示</span>
-            <div id="titheToggle" class="toggle on" onclick="toggleTitheDisplay()"></div>
-          </div>
+      <div class="flex items-center justify-between">
+          <button onclick="toggleTitheSection()" class="flex items-center gap-1.5 bold text-base text-left">
+            <span id="titheArrow">▼</span> 什一奉獻
+          </button>
+        </div>
         </div>
         <div id="titheBody" class="space-y-3">
           <div class="pill p-4 flex items-center justify-between">
@@ -882,12 +879,12 @@
         <div class="flex items-center justify-between flex-wrap gap-2">
           <h2 class="bold text-base">資產走勢（每月快照）</h2>
           <div class="flex items-center gap-2">
-            <select id="snapshotMetricSelect" class="input text-xs py-1 px-2.5 w-auto" onchange="renderAssetTrendChart()">
+            <select id="snapshotMetricSelect" class="input text-xs py-1.5 px-3 h-9 w-auto rounded-full" onchange="renderAssetTrendChart()">
               <option value="netWorth">淨資產總額</option>
               <option value="totalCash">現金總額</option>
               <option value="totalInvest">投資總額</option>
             </select>
-            <button onclick="recordAssetSnapshot(true)" class="btn text-xs px-3 py-1.5 whitespace-nowrap">記錄今日快照</button>
+            <button onclick="recordAssetSnapshot(true)" class="btn text-xs px-3 py-1.5 h-9 whitespace-nowrap">記錄今日快照</button> whitespace-nowrap">記錄今日快照</button>
           </div>
         </div>
         <div class="w-full">
