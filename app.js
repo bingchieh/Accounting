@@ -56,8 +56,8 @@ const DEFAULT_CALC_PRESETS = [
   { id: 'c1', name: '什一奉獻', pct: 10 },
   { id: 'c2', name: '孝親費', pct: 10 },
   { id: 'c3', name: '預留稅金', pct: 10 },
-  { id: 'c4', name: '台股手續費 (0.1425%)', pct: 0.1425 },
-  { id: 'c5', name: '台股證交稅 (0.3%)', pct: 0.3 }
+  { id: 'c4', name: '台股手續費', pct: 0.1425 },
+  { id: 'c5', name: '台股證交稅', pct: 0.3 }
 ];
 
 const DEFAULT_DATA = {
@@ -485,24 +485,30 @@ function renderCalcPresetList() {
   container.innerHTML = (data.calcPresets || []).map(p => `
     <div class="flex items-center justify-between p-2 rounded-xl border border-zinc-200 dark:border-zinc-800 text-xs">
       <span class="bold">${p.name} <span class="tabular opacity-70">(${p.pct}%)</span></span>
-      <button onclick="deleteCalcPreset('${p.id}')" class="font-bold" style="color:var(--text-muted)">刪除</button>
+      <div class="flex items-center gap-1.5 font-semibold" style="color:var(--text-muted)">
+        <button onclick="editCalcPreset('${p.id}')">編</button>
+        <span>｜</span>
+        <button onclick="deleteCalcPreset('${p.id}')">刪</button>
+      </div>
     </div>
   `).join('') || '<p class="text-xs text-center py-2" style="color:var(--text-muted)">尚無自訂項目</p>';
 }
 
-function addCalcPreset() {
-  const name = document.getElementById('newCalcName').value.trim();
-  const pct = parseFloat(document.getElementById('newCalcPct').value);
-  if (!name || isNaN(pct)) return alert('請輸入項目名稱與有效百分比');
-  if (!data.calcPresets) data.calcPresets = [];
-  data.calcPresets.push({ id: uid(), name, pct });
-  document.getElementById('newCalcName').value = '';
-  document.getElementById('newCalcPct').value = '';
+function editCalcPreset(id) {
+  const p = (data.calcPresets || []).find(x => x.id === id);
+  if (!p) return;
+  const newName = prompt('修改項目名稱：', p.name);
+  if (newName === null) return;
+  const newPctStr = prompt('修改百分比 (%)：', p.pct);
+  if (newPctStr === null) return;
+  const newPct = parseFloat(newPctStr);
+  if (!newName.trim() || isNaN(newPct)) return alert('輸入無效');
+  p.name = newName.trim();
+  p.pct = newPct;
   saveData();
   renderCalcPresetList();
   populateCalcPresetSelect();
 }
-
 function deleteCalcPreset(id) {
   data.calcPresets = (data.calcPresets || []).filter(p => p.id !== id);
   saveData();
@@ -520,28 +526,25 @@ function calcTithePending() {
 }
 
 function renderTitheCard() {
-  const toggle = document.getElementById('titheToggle');
+  const arrow = document.getElementById('titheArrow');
   const body = document.getElementById('titheBody');
-  if (!toggle || !body) return;
-  toggle.classList.toggle('on', data.showTithe !== false);
-  if (data.showTithe === false) {
-    body.classList.add('hidden');
-  } else {
-    body.classList.remove('hidden');
-    const pending = calcTithePending();
-    document.getElementById('tithePending').textContent = formatMoney(pending);
+  if (!arrow || !body) return;
+  const isOpen = data.showTithe !== false;
+  arrow.textContent = isOpen ? '▼' : '▶';
+  body.classList.toggle('hidden', !isOpen);
+  if (isOpen) {
+    document.getElementById('tithePending').textContent = formatMoney(calcTithePending());
     document.getElementById('titheLastResetText').textContent = data.titheLastResetDate
       ? `自 ${data.titheLastResetDate} 之後累積`
       : '尚未設定起始日（計算全部收入 10%）';
   }
 }
 
-function toggleTitheDisplay() {
-  data.showTithe = !data.showTithe;
+function toggleTitheSection() {
+  data.showTithe = data.showTithe === false ? true : false;
   saveData();
   renderTitheCard();
 }
-
 function openTitheModal() {
   populateAllAccountSelects();
   document.getElementById('titheModalDate').value = todayStr();
@@ -1730,7 +1733,8 @@ function renderFixedSection() {
           <span class="ml-2 font-normal" style="color:var(--text-muted)">${f.account} · ${f.category}</span>
         </div>
         <div class="flex items-center gap-2 font-semibold shrink-0" style="color:var(--text-muted)">
-          <button onclick="applyFixed('${f.id}')" class="bold text-sm px-1.5" style="color:var(--text)" title="計入本月">＋</button>
+          <button onclick="applyFixed('${f.id}')" title="計入本月">＋</button>
+<button onclick="openProjectTxModal('${p.id}')" title="記一筆">＋</button>
           <span>｜</span>
           <button onclick="openFixedModal('${f.id}')">編</button>
           <span>｜</span>
@@ -2168,48 +2172,52 @@ function renderTransactions() {
   document.getElementById('txTableView').classList.toggle('hidden', isCard);
   document.getElementById('txCardView').classList.toggle('hidden', !isCard);
 
-  if (isCard) {
-    document.getElementById('txCardView').innerHTML = list.map(t => {
-      const env = data.envelopes.find(e => e.id === t.envelopeId);
-      const proj = data.projects.find(p => p.id === t.projectId);
-      const tag = proj ? `[專] ${proj.name}` : (env ? env.name : '');
-      const accDisplay = t.toAccount ? `${t.account} ➔ ${t.toAccount}` : t.account;
+if (isCard) {
+    document.getElementById('stxCardView').innerHTML = list.map(t => {
+      const cumText = `累積股數：${Number(cumSharesById[t.id] || 0).toLocaleString()} 股`;
+      const noteLine = t.note ? `${cumText} ｜ ${t.note}` : cumText;
       return `
-        <div class="pill p-3 space-y-2 text-xs">
-          <div class="flex justify-between items-center">
-            <div><span class="tabular font-bold" style="color:var(--text-muted)">${formatShortDate(t.date)}</span><span class="badge ${t.necessary === 'necessary' ? 'badge-nec' : 'badge-non'} ml-1.5">${t.category}</span><strong class="text-sm bold ml-2">${t.name}</strong></div>
-            <div><strong class="heavy text-sm tabular">${formatMoney(t.amount)}</strong></div>
+      <div class="pill p-3 space-y-1.5 text-xs">
+        <div class="flex justify-between items-center">
+          <div>
+            <span class="tabular font-bold">${formatShortDate(t.date)}</span>
+            <span class="badge ${t.type === '買入' ? 'badge-nec' : 'badge-non'} ml-1">${t.type}</span>
+            <strong class="text-sm bold ml-1.5">${t.symbol}</strong>
           </div>
-          <div class="flex justify-between items-center text-[11px] font-semibold" style="color:var(--text-muted)">
-            <span>${accDisplay} · ${t.necessary === 'necessary' ? '必要' : '非必要'} ${tag ? `· ${tag}` : ''}</span>
-            <div class="flex items-center gap-1.5 text-xs font-semibold">
-              ${t.receipt ? `<button onclick="viewReceipt('${t.receipt}')" class="text-xs px-2 py-0.5 rounded-full border border-zinc-300 dark:border-zinc-700 font-bold">📸 查看</button>` : ''}
-              <button onclick="openTxEditModal('${t.id}')">編</button><span>｜</span><button onclick="deleteTransaction('${t.id}')">刪</button>
-            </div>
+          <div class="flex items-center gap-1.5 font-semibold text-xs" style="color:var(--text-muted)">
+            <button onclick="openStockTxEditModal('${t.id}')">編</button>
+            <span>｜</span>
+            <button onclick="deleteStockTransaction('${t.id}')">刪</button>
           </div>
-          ${t.note ? `<div class="text-[11px] font-semibold pt-0.5" style="color:var(--text-muted)">備註：${t.note}</div>` : ''}
-        </div>`;
-    }).join('') || '<p class="text-center py-6 text-xs font-semibold" style="color:var(--text-muted)">尚無明細紀錄</p>';
+        </div>
+        <div class="flex justify-between items-center tabular font-semibold" style="color:var(--text-muted)">
+          <span>${t.shares} 股/單位 × $${t.price}</span>
+          <strong class="bold text-sm" style="color:var(--text)">${formatMoney(t.totalCost !== undefined ? t.totalCost : t.total)}</strong>
+        </div>
+        <div class="text-[11px] font-semibold" style="color:var(--text-muted)">備註：${noteLine}</div>
+      </div>`;
+    }).join('') || '<p class="text-center py-6 text-xs font-semibold" style="color:var(--text-muted)">尚無交易紀錄</p>';
   } else {
-    document.getElementById('txTableBody').innerHTML = list.map(t => {
-      const env = data.envelopes.find(e => e.id === t.envelopeId);
-      const proj = data.projects.find(p => p.id === t.projectId);
-      const tag = proj ? `[專] ${proj.name}` : (env ? env.name : '');
-      const accDisplay = t.toAccount ? `${t.account} ➔ ${t.toAccount}` : t.account;
-      return `
-        <tr class="whitespace-nowrap">
-          <td class="tabular font-bold" style="color:var(--text-muted)">${formatShortDate(t.date)}</td>
-          <td class="bold">${t.name}</td>
-          <td class="tabular heavy text-right">${formatMoney(t.amount)}</td>
-          <td>${t.category}</td>
-          <td>${accDisplay}</td>
-          <td><span class="badge ${t.necessary === 'necessary' ? 'badge-nec' : 'badge-non'}">${t.necessary === 'necessary' ? '必要' : '非必要'}</span></td>
-          <td style="color:var(--text-muted)">${tag}</td>
-          <td class="text-center">${t.receipt ? `<button onclick="viewReceipt('${t.receipt}')" class="text-xs font-bold">📸</button>` : '-'}</td>
-          <td style="color:var(--text-muted)">${t.note || ''}</td>
-          <td class="text-center"><span class="text-xs font-semibold" style="color:var(--text-muted)"><button onclick="openTxEditModal('${t.id}')">編</button> ｜ <button onclick="deleteTransaction('${t.id}')">刪</button></span></td>
-        </tr>`;
-    }).join('') || '<tr><td colspan="10" class="text-center py-6 text-xs font-semibold" style="color:var(--text-muted)">尚無明細紀錄</td></tr>';
+    document.getElementById('stockTxTableBody').innerHTML = list.map(t => `
+      <tr class="whitespace-nowrap">
+        <td class="px-3 tabular bold sticky-col" style="color:var(--text-muted)">${formatShortDate(t.date)}</td>
+        <td class="px-3 font-semibold">${t.account}</td>
+        <td class="px-2"><span class="badge ${t.type === '買入' ? 'badge-nec' : 'badge-non'}">${t.type}</span></td>
+        <td class="px-3 bold">${t.symbol}</td>
+        <td class="px-3 tabular text-right">${t.shares || 0}</td>
+        <td class="px-3 tabular text-right">${t.price || 0}</td>
+        <td class="px-3 tabular text-right">${formatMoney(t.total)}</td>
+        <td class="px-3 tabular text-right">${formatMoney(t.fee)}</td>
+        <td class="px-3 tabular text-right">${formatMoney(t.tax)}</td>
+        <td class="px-3 tabular bold text-right" style="color:var(--text)">${formatMoney(t.totalCost !== undefined ? t.totalCost : t.total)}</td>
+        <td class="px-3 tabular text-right" style="color:var(--text-muted)">${Number(cumSharesById[t.id] || 0).toLocaleString()}</td>
+        <td class="px-3 text-center">
+          <span class="text-xs font-semibold" style="color:var(--text-muted)">
+            <button onclick="openStockTxEditModal('${t.id}')">編</button> ｜ <button onclick="deleteStockTransaction('${t.id}')">刪</button>
+          </span>
+        </td>
+      </tr>
+    `).join('') || '<tr><td colspan="12" class="text-center py-4 text-xs font-semibold" style="color:var(--text-muted)">尚無交易紀錄</td></tr>';
   }
 }
 
@@ -2370,7 +2378,7 @@ function renderInvestments() {
     document.getElementById('stocksCardView').innerHTML = processedStocks.map(s => `
       <div class="pill p-3.5 space-y-1.5 text-xs ${s.shares === 0 ? 'opacity-40' : ''}">
         <div class="flex justify-between items-center">
-          <div class="bold text-sm">${s.symbol} ${s.isManual ? '<span class="badge-closed ml-1">手動</span>' : ''}</div>
+         </div>
           <button onclick="openHoldingEditModal('${s.symbol}', '股票')" class="text-xs font-semibold" style="color:var(--text-muted)">設定</button>
         </div>
         <div class="flex justify-between items-center tabular"><span class="heavy text-base">${formatMoney(s.mv)}</span><div>${formatPLHtml(s.pl)}</div></div>
@@ -2379,7 +2387,7 @@ function renderInvestments() {
   } else {
     document.getElementById('stocksTableBody').innerHTML = processedStocks.map(s => `
       <tr class="whitespace-nowrap ${s.shares === 0 ? 'opacity-40' : ''}">
-        <td class="bold">${s.symbol} ${s.isManual ? '<span class="badge-closed ml-1">手動</span>' : ''}</td>
+        <td class="bold">}</td>
         <td class="tabular text-right">${s.shares.toLocaleString()}</td>
         <td class="tabular text-right">${s.avgCost.toFixed(2)}</td>
         <td class="tabular text-right">${s.price.toFixed(2)}</td>
@@ -2415,7 +2423,7 @@ function renderInvestments() {
     document.getElementById('fundsCardView').innerHTML = processedFunds.map(f => `
       <div class="pill p-3.5 space-y-1.5 text-xs ${f.units === 0 ? 'opacity-40' : ''}">
         <div class="flex justify-between items-center">
-          <div class="bold text-sm">${f.name} <span class="badge-closed ml-1">${f.currency}</span> ${f.isManual ? '<span class="badge-closed ml-1">手動</span>' : ''}</div>
+          <div class="bold text-sm">${f.name} <span class="badge-closed ml-1">${f.currency}</span> </div>
           <button onclick="openHoldingEditModal('${f.name}', '基金')" class="text-xs font-semibold" style="color:var(--text-muted)">設定</button>
         </div>
         <div class="flex justify-between items-center tabular"><span class="heavy text-base">${formatMoney(f.mv)}</span><div>${formatPLHtml(f.pl)}</div></div>
