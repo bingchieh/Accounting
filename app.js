@@ -232,7 +232,6 @@ function loadData() {
       DEFAULT_FX_ORDER.forEach(c => { if (!data.fxOrder.includes(c)) data.fxOrder.push(c); });
       if (!data.freelanceCategories || !data.freelanceCategories.length) data.freelanceCategories = [...DEFAULT_FREELANCE_CATS];
       if (!data.calcPresets || !data.calcPresets.length) data.calcPresets = JSON.parse(JSON.stringify(DEFAULT_CALC_PRESETS));
-      // 自動清理舊預設名稱重複的百分比
       data.calcPresets.forEach(p => {
         if (p.name === '台股手續費 (0.1425%)') p.name = '台股手續費';
         if (p.name === '台股證交稅 (0.3%)') p.name = '台股證交稅';
@@ -962,7 +961,7 @@ function renderFxPage() {
       return `
         <div class="pill p-3 text-xs space-y-1">
           <div class="flex justify-between items-center">
-            <span class="bold tabular">${formatShortDate(x.date)} ｜ 匯率 ${(x.rate || 0).toFixed(decimals)}</span>
+            <span class="bold tabular">${formatShortDate(x.date)} <span class="opacity-40">|</span> 匯率 ${(x.rate || 0).toFixed(decimals)}</span>
             <div class="flex items-center gap-1.5 shrink-0 text-xs font-semibold" style="color:var(--text-muted)">
               <button onclick="openFxEdit('${x.id}')">編</button>
               <span class="opacity-40">|</span>
@@ -971,7 +970,7 @@ function renderFxPage() {
           </div>
           <div class="bold text-sm tabular">${x.fromAmt.toLocaleString()} ${x.fromCur} ➔ ${x.toAmt.toLocaleString()} ${x.toCur}</div>
           <div class="font-normal text-[11px]" style="color:var(--text-muted)">${x.fromAcc} ➔ ${x.toAcc}</div>
-          ${x.note ? `<div class="text-[11px] font-semibold pt-0.5" style="color:var(--text-muted)">備註：${x.note}</div>` : ''}
+          ${x.note ? `<div class="text-[11px] font-semibold pt-0.5" style="color:var(--text-muted)">備註 <span class="opacity-40">|</span> ${x.note}</div>` : ''}
         </div>`;
     }).join('') || '<p class="text-center py-4 text-xs font-semibold" style="color:var(--text-muted)">尚無換匯紀錄</p>';
   } else {
@@ -1902,7 +1901,7 @@ function renderTextLegend(containerId, labels, chartInstance) {
   const container = document.getElementById(containerId);
   if (!container) return;
   if (!labels || !labels.length || (labels.length === 1 && labels[0] === '無支出')) { container.innerHTML = ''; return; }
-  container.innerHTML = labels.map((label, idx) => `<span class="chart-text-legend-item" onclick="focusChartSegment('${containerId}', ${idx})">${label}</span>${idx < labels.length - 1 ? '<span class="chart-text-legend-sep">｜</span>' : ''}`).join('');
+  container.innerHTML = labels.map((label, idx) => `<span class="chart-text-legend-item" onclick="focusChartSegment('${containerId}', ${idx})">${label}</span>${idx < labels.length - 1 ? '<span class="chart-text-legend-sep opacity-40">|</span>' : ''}`).join('');
   container._chart = chartInstance;
 }
 
@@ -2117,7 +2116,7 @@ function renderTransactions() {
               <button onclick="openTxEditModal('${t.id}')">編</button><span class="opacity-40">|</span><button onclick="deleteTransaction('${t.id}')">刪</button>
             </div>
           </div>
-          ${t.note ? `<div class="text-[11px] font-semibold pt-0.5" style="color:var(--text-muted)">備註：${t.note}</div>` : ''}
+          ${t.note ? `<div class="text-[11px] font-semibold pt-0.5" style="color:var(--text-muted)">備註 <span class="opacity-40">|</span> ${t.note}</div>` : ''}
         </div>`;
     }).join('') || '<p class="text-center py-6 text-xs font-semibold" style="color:var(--text-muted)">尚無明細紀錄</p>';
   } else {
@@ -2260,7 +2259,7 @@ function renderDashboard() {
   accDiv.innerHTML = twdCards + fxCards;
 }
 
-/* ==================== 投資部位（已移除手動標籤，總市值移至標題） ==================== */
+/* ==================== 投資部位 ==================== */
 function setStocksViewMode(mode) { data.stocksViewMode = mode; saveData(); renderInvestments(); }
 function setFundsViewMode(mode) { data.fundsViewMode = mode; saveData(); renderInvestments(); }
 
