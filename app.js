@@ -236,6 +236,11 @@ function loadData() {
       DEFAULT_FX_ORDER.forEach(c => { if (!data.fxOrder.includes(c)) data.fxOrder.push(c); });
       if (!data.freelanceCategories || !data.freelanceCategories.length) data.freelanceCategories = [...DEFAULT_FREELANCE_CATS];
       if (!data.calcPresets || !data.calcPresets.length) data.calcPresets = JSON.parse(JSON.stringify(DEFAULT_CALC_PRESETS));
+      // 自動清理舊預設名稱重複的百分比
+      data.calcPresets.forEach(p => {
+        if (p.name === '台股手續費 (0.1425%)') p.name = '台股手續費';
+        if (p.name === '台股證交稅 (0.3%)') p.name = '台股證交稅';
+      });
       if (!data.assetSnapshots) data.assetSnapshots = [];
       data.accountList.forEach(a => { if (data.accounts[a] === undefined) data.accounts[a] = 0; });
       if (!data.fxExchanges) data.fxExchanges = [];
@@ -509,6 +514,20 @@ function editCalcPreset(id) {
   renderCalcPresetList();
   populateCalcPresetSelect();
 }
+
+function addCalcPreset() {
+  const name = document.getElementById('newCalcName').value.trim();
+  const pct = parseFloat(document.getElementById('newCalcPct').value);
+  if (!name || isNaN(pct)) return alert('請輸入項目名稱與有效百分比');
+  if (!data.calcPresets) data.calcPresets = [];
+  data.calcPresets.push({ id: uid(), name, pct });
+  document.getElementById('newCalcName').value = '';
+  document.getElementById('newCalcPct').value = '';
+  saveData();
+  renderCalcPresetList();
+  populateCalcPresetSelect();
+}
+
 function deleteCalcPreset(id) {
   data.calcPresets = (data.calcPresets || []).filter(p => p.id !== id);
   saveData();
@@ -516,7 +535,7 @@ function deleteCalcPreset(id) {
   populateCalcPresetSelect();
 }
 
-/* ==================== 什一奉獻（方案一：時間區間歸零法） ==================== */
+/* ==================== 什一奉獻（方案一＋三角形收合） ==================== */
 function calcTithePending() {
   const lastDate = data.titheLastResetDate || '1970-01-01';
   const income = (data.transactions || [])
@@ -545,6 +564,7 @@ function toggleTitheSection() {
   saveData();
   renderTitheCard();
 }
+
 function openTitheModal() {
   populateAllAccountSelects();
   document.getElementById('titheModalDate').value = todayStr();
@@ -761,7 +781,7 @@ function stopScanner() {
   }
 }
 
-/* ==================== 外幣與換匯（編輯改為置中彈窗） ==================== */
+/* ==================== 外幣與換匯（編輯彈窗） ==================== */
 function getFxAvgCostRate(cur) {
   if (!cur || cur === 'TWD') return 1;
   const twdSpent = (data.fxExchanges || []).filter(x => x.toCur === cur && x.fromCur === 'TWD').reduce((s, x) => s + x.fromAmt, 0);
@@ -992,7 +1012,7 @@ async function refreshAllAssets() {
   }, 750);
 }
 
-/* ==================== 投資交易流水帳（含動態累積股數） ==================== */
+/* ==================== 投資交易流水帳 ==================== */
 function setStxFilterRange(range) {
   const btnMonth = document.getElementById('stxRange_month');
   const btnAll = document.getElementById('stxRange_all');
@@ -1043,7 +1063,6 @@ function toggleStxDateSort() {
 }
 
 function renderStockTransactions() {
-  // 先依日期由舊到新計算每一筆交易當下的「累積股數」
   const runningSharesMap = {};
   const cumSharesById = {};
   [...data.stockTransactions]
@@ -1092,7 +1111,10 @@ function renderStockTransactions() {
   document.getElementById('stxCardView').classList.toggle('hidden', !isCard);
 
   if (isCard) {
-    document.getElementById('stxCardView').innerHTML = list.map(t => `
+    document.getElementById('stxCardView').innerHTML = list.map(t => {
+      const cumText = `累積股數：${Number(cumSharesById[t.id] || 0).toLocaleString()} 股`;
+      const noteLine = t.note ? `${cumText} ｜ ${t.note}` : cumText;
+      return `
       <div class="pill p-3 space-y-1.5 text-xs">
         <div class="flex justify-between items-center">
           <div>
@@ -1107,12 +1129,12 @@ function renderStockTransactions() {
           </div>
         </div>
         <div class="flex justify-between items-center tabular font-semibold" style="color:var(--text-muted)">
-          <span>${t.shares} 股/單位（累積 ${Number(cumSharesById[t.id] || 0).toLocaleString()}）× $${t.price}</span>
+          <span>${t.shares} 股/單位 × $${t.price}</span>
           <strong class="bold text-sm" style="color:var(--text)">${formatMoney(t.totalCost !== undefined ? t.totalCost : t.total)}</strong>
         </div>
-        ${t.note ? `<div class="text-[11px] font-semibold" style="color:var(--text-muted)">備註：${t.note}</div>` : ''}
-      </div>
-    `).join('') || '<p class="text-center py-6 text-xs font-semibold" style="color:var(--text-muted)">尚無交易紀錄</p>';
+        <div class="text-[11px] font-semibold" style="color:var(--text-muted)">備註：${noteLine}</div>
+      </div>`;
+    }).join('') || '<p class="text-center py-6 text-xs font-semibold" style="color:var(--text-muted)">尚無交易紀錄</p>';
   } else {
     document.getElementById('stockTxTableBody').innerHTML = list.map(t => `
       <tr class="whitespace-nowrap">
@@ -1121,12 +1143,12 @@ function renderStockTransactions() {
         <td class="px-2"><span class="badge ${t.type === '買入' ? 'badge-nec' : 'badge-non'}">${t.type}</span></td>
         <td class="px-3 bold">${t.symbol}</td>
         <td class="px-3 tabular text-right">${t.shares || 0}</td>
-        <td class="px-3 tabular text-right" style="color:var(--text-muted)">${Number(cumSharesById[t.id] || 0).toLocaleString()}</td>
         <td class="px-3 tabular text-right">${t.price || 0}</td>
         <td class="px-3 tabular text-right">${formatMoney(t.total)}</td>
         <td class="px-3 tabular text-right">${formatMoney(t.fee)}</td>
         <td class="px-3 tabular text-right">${formatMoney(t.tax)}</td>
         <td class="px-3 tabular bold text-right" style="color:var(--text)">${formatMoney(t.totalCost !== undefined ? t.totalCost : t.total)}</td>
+        <td class="px-3 tabular text-right" style="color:var(--text-muted)">${Number(cumSharesById[t.id] || 0).toLocaleString()}</td>
         <td class="px-3 text-center">
           <span class="text-xs font-semibold" style="color:var(--text-muted)">
             <button onclick="openStockTxEditModal('${t.id}')">編</button> ｜ <button onclick="deleteStockTransaction('${t.id}')">刪</button>
@@ -1137,7 +1159,7 @@ function renderStockTransactions() {
   }
 }
 
-/* ==================== 國泰 PDF 對帳單匯入（自動試大小寫） ==================== */
+/* ==================== PDF 對帳單匯入 ==================== */
 async function importBrokerPDF(event) {
   const file = event.target.files[0];
   if (!file) return;
@@ -1247,7 +1269,7 @@ async function importBrokerPDF(event) {
   event.target.value = '';
 }
 
-/* ==================== 對帳單截圖 AI 匯入（Gemini API） ==================== */
+/* ==================== 對帳單截圖 AI 匯入 ==================== */
 async function importBrokerImageAI(event) {
   const file = event.target.files[0];
   if (!file) return;
@@ -1684,7 +1706,7 @@ function renderFixedSection() {
                 <span class="badge ${isUnpaid ? 'badge-nec' : 'badge-non'}">${f.status}</span>
                 <span class="heavy text-sm tabular">${formatMoney(f.amount)}</span>
               </div>
-              <div class="flex items-center gap-2 font-semibold text-xs" style="color:var(--text-muted)">
+              <div class="flex items-center gap-1.5 font-semibold text-xs" style="color:var(--text-muted)">
                 ${f.receipt ? `<button onclick="viewReceipt('${f.receipt}')" class="text-xs">📸</button>` : ''}
                 <button onclick="openFreelanceModal('${f.id}')">編</button>
                 <span>｜</span>
@@ -1711,7 +1733,7 @@ function renderFixedSection() {
     }
   }
 
-  // 2. 固定收支（按鈕統一為 ＋）
+  // 2. 固定收支
   const fixOpen = data.sectionsOpen.fixed !== false;
   document.getElementById('fixedArrow').textContent = fixOpen ? '▼' : '▶';
   document.getElementById('fixedBody').style.display = fixOpen ? 'block' : 'none';
@@ -1732,9 +1754,8 @@ function renderFixedSection() {
           <span class="tabular heavy ml-2">${formatMoney(f.amount)}</span>
           <span class="ml-2 font-normal" style="color:var(--text-muted)">${f.account} · ${f.category}</span>
         </div>
-        <div class="flex items-center gap-2 font-semibold shrink-0" style="color:var(--text-muted)">
+        <div class="flex items-center gap-1.5 font-semibold shrink-0" style="color:var(--text-muted)">
           <button onclick="applyFixed('${f.id}')" title="計入本月">＋</button>
-<button onclick="openProjectTxModal('${p.id}')" title="記一筆">＋</button>
           <span>｜</span>
           <button onclick="openFixedModal('${f.id}')">編</button>
           <span>｜</span>
@@ -1743,7 +1764,7 @@ function renderFixedSection() {
       </div>`).join('') || '<p class="text-xs font-semibold text-center py-2" style="color:var(--text-muted)">尚無固定收支項目</p>';
   }
 
-  // 3. 特殊專案（按鈕統一為 ＋）
+  // 3. 特殊專案
   const projOpen = data.sectionsOpen.project !== false;
   document.getElementById('projectArrow').textContent = projOpen ? '▼' : '▶';
   document.getElementById('projectBody').style.display = projOpen ? 'block' : 'none';
@@ -1774,7 +1795,7 @@ function renderFixedSection() {
             <td class="tabular text-right">${formatMoney(p.budget)}</td>
             <td class="tabular text-right">${formatMoney(spent)}</td>
             <td class="tabular heavy text-right">${formatMoney(p.budget - spent)}</td>
-            <td class="text-center"><span class="text-xs font-semibold" style="color:var(--text-muted)"><button onclick="openProjectTxModal('${p.id}')" class="bold text-sm px-1" style="color:var(--text)" title="記一筆">＋</button> ｜ <button onclick="openProjectModal('${p.id}')">編</button> ｜ <button onclick="deleteProject('${p.id}')">刪</button></span></td>
+            <td class="text-center"><span class="text-xs font-semibold" style="color:var(--text-muted)"><button onclick="openProjectTxModal('${p.id}')" title="記一筆">＋</button> ｜ <button onclick="openProjectModal('${p.id}')">編</button> ｜ <button onclick="deleteProject('${p.id}')">刪</button></span></td>
           </tr>`;
       }).join('') || '<tr><td colspan="6" class="text-center py-4 text-xs font-semibold" style="color:var(--text-muted)">尚無專案項目</td></tr>';
     } else {
@@ -1784,8 +1805,8 @@ function renderFixedSection() {
           <div class="pill p-4 space-y-2 text-xs ${p.status === 'archived' ? 'opacity-40' : ''}">
             <div class="flex justify-between items-center">
               <div><span class="bold text-sm">${p.name}</span><span class="badge ${p.status === 'archived' ? 'badge-non' : 'badge-nec'} ml-2">${p.status === 'archived' ? '已結束' : '進行中'}</span></div>
-              <div class="flex items-center gap-2 font-semibold" style="color:var(--text-muted)">
-                <button onclick="openProjectTxModal('${p.id}')" class="bold text-sm px-1.5" style="color:var(--text)" title="記一筆">＋</button>
+              <div class="flex items-center gap-1.5 font-semibold" style="color:var(--text-muted)">
+                <button onclick="openProjectTxModal('${p.id}')" title="記一筆">＋</button>
                 <span>｜</span>
                 <button onclick="openProjectModal('${p.id}')">編</button>
                 <span>｜</span>
@@ -1829,7 +1850,7 @@ function renderEnvelopes() {
       <div class="pill p-3 space-y-1.5">
         <div class="flex justify-between items-center">
           <div><span class="bold text-sm">${e.name}</span><span class="text-xs ml-1 font-semibold" style="color:var(--text-muted)">(${e.category || '未指定'})</span></div>
-          <div class="flex gap-2 text-xs font-semibold" style="color:var(--text-muted)"><button onclick="openEnvelopeModal('${e.id}')">編</button><span>｜</span><button onclick="deleteEnvelope('${e.id}')">刪</button></div>
+          <div class="flex gap-1.5 text-xs font-semibold" style="color:var(--text-muted)"><button onclick="openEnvelopeModal('${e.id}')">編</button><span>｜</span><button onclick="deleteEnvelope('${e.id}')">刪</button></div>
         </div>
         <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>
         <div class="flex justify-between text-xs tabular font-bold">
@@ -1990,7 +2011,7 @@ function focusChartSegment(containerId, index) {
   container.querySelectorAll('.chart-text-legend-item').forEach((el, i) => el.classList.toggle('active', i === index));
 }
 
-/* ==================== 記帳明細（支援雙邊連動轉帳） ==================== */
+/* ==================== 記帳明細 ==================== */
 async function addTransaction() {
   const date = document.getElementById('txDateText').value.trim() || todayStr();
   const nameInput = document.getElementById('txName').value.trim();
@@ -2172,52 +2193,48 @@ function renderTransactions() {
   document.getElementById('txTableView').classList.toggle('hidden', isCard);
   document.getElementById('txCardView').classList.toggle('hidden', !isCard);
 
-if (isCard) {
-    document.getElementById('stxCardView').innerHTML = list.map(t => {
-      const cumText = `累積股數：${Number(cumSharesById[t.id] || 0).toLocaleString()} 股`;
-      const noteLine = t.note ? `${cumText} ｜ ${t.note}` : cumText;
+  if (isCard) {
+    document.getElementById('txCardView').innerHTML = list.map(t => {
+      const env = data.envelopes.find(e => e.id === t.envelopeId);
+      const proj = data.projects.find(p => p.id === t.projectId);
+      const tag = proj ? `[專] ${proj.name}` : (env ? env.name : '');
+      const accDisplay = t.toAccount ? `${t.account} ➔ ${t.toAccount}` : t.account;
       return `
-      <div class="pill p-3 space-y-1.5 text-xs">
-        <div class="flex justify-between items-center">
-          <div>
-            <span class="tabular font-bold">${formatShortDate(t.date)}</span>
-            <span class="badge ${t.type === '買入' ? 'badge-nec' : 'badge-non'} ml-1">${t.type}</span>
-            <strong class="text-sm bold ml-1.5">${t.symbol}</strong>
+        <div class="pill p-3 space-y-2 text-xs">
+          <div class="flex justify-between items-center">
+            <div><span class="tabular font-bold" style="color:var(--text-muted)">${formatShortDate(t.date)}</span><span class="badge ${t.necessary === 'necessary' ? 'badge-nec' : 'badge-non'} ml-1.5">${t.category}</span><strong class="text-sm bold ml-2">${t.name}</strong></div>
+            <div><strong class="heavy text-sm tabular">${formatMoney(t.amount)}</strong></div>
           </div>
-          <div class="flex items-center gap-1.5 font-semibold text-xs" style="color:var(--text-muted)">
-            <button onclick="openStockTxEditModal('${t.id}')">編</button>
-            <span>｜</span>
-            <button onclick="deleteStockTransaction('${t.id}')">刪</button>
+          <div class="flex justify-between items-center text-[11px] font-semibold" style="color:var(--text-muted)">
+            <span>${accDisplay} · ${t.necessary === 'necessary' ? '必要' : '非必要'} ${tag ? `· ${tag}` : ''}</span>
+            <div class="flex items-center gap-1.5 text-xs font-semibold">
+              ${t.receipt ? `<button onclick="viewReceipt('${t.receipt}')" class="text-xs px-2 py-0.5 rounded-full border border-zinc-300 dark:border-zinc-700 font-bold">📸 查看</button>` : ''}
+              <button onclick="openTxEditModal('${t.id}')">編</button><span>｜</span><button onclick="deleteTransaction('${t.id}')">刪</button>
+            </div>
           </div>
-        </div>
-        <div class="flex justify-between items-center tabular font-semibold" style="color:var(--text-muted)">
-          <span>${t.shares} 股/單位 × $${t.price}</span>
-          <strong class="bold text-sm" style="color:var(--text)">${formatMoney(t.totalCost !== undefined ? t.totalCost : t.total)}</strong>
-        </div>
-        <div class="text-[11px] font-semibold" style="color:var(--text-muted)">備註：${noteLine}</div>
-      </div>`;
-    }).join('') || '<p class="text-center py-6 text-xs font-semibold" style="color:var(--text-muted)">尚無交易紀錄</p>';
+          ${t.note ? `<div class="text-[11px] font-semibold pt-0.5" style="color:var(--text-muted)">備註：${t.note}</div>` : ''}
+        </div>`;
+    }).join('') || '<p class="text-center py-6 text-xs font-semibold" style="color:var(--text-muted)">尚無明細紀錄</p>';
   } else {
-    document.getElementById('stockTxTableBody').innerHTML = list.map(t => `
-      <tr class="whitespace-nowrap">
-        <td class="px-3 tabular bold sticky-col" style="color:var(--text-muted)">${formatShortDate(t.date)}</td>
-        <td class="px-3 font-semibold">${t.account}</td>
-        <td class="px-2"><span class="badge ${t.type === '買入' ? 'badge-nec' : 'badge-non'}">${t.type}</span></td>
-        <td class="px-3 bold">${t.symbol}</td>
-        <td class="px-3 tabular text-right">${t.shares || 0}</td>
-        <td class="px-3 tabular text-right">${t.price || 0}</td>
-        <td class="px-3 tabular text-right">${formatMoney(t.total)}</td>
-        <td class="px-3 tabular text-right">${formatMoney(t.fee)}</td>
-        <td class="px-3 tabular text-right">${formatMoney(t.tax)}</td>
-        <td class="px-3 tabular bold text-right" style="color:var(--text)">${formatMoney(t.totalCost !== undefined ? t.totalCost : t.total)}</td>
-        <td class="px-3 tabular text-right" style="color:var(--text-muted)">${Number(cumSharesById[t.id] || 0).toLocaleString()}</td>
-        <td class="px-3 text-center">
-          <span class="text-xs font-semibold" style="color:var(--text-muted)">
-            <button onclick="openStockTxEditModal('${t.id}')">編</button> ｜ <button onclick="deleteStockTransaction('${t.id}')">刪</button>
-          </span>
-        </td>
-      </tr>
-    `).join('') || '<tr><td colspan="12" class="text-center py-4 text-xs font-semibold" style="color:var(--text-muted)">尚無交易紀錄</td></tr>';
+    document.getElementById('txTableBody').innerHTML = list.map(t => {
+      const env = data.envelopes.find(e => e.id === t.envelopeId);
+      const proj = data.projects.find(p => p.id === t.projectId);
+      const tag = proj ? `[專] ${proj.name}` : (env ? env.name : '');
+      const accDisplay = t.toAccount ? `${t.account} ➔ ${t.toAccount}` : t.account;
+      return `
+        <tr class="whitespace-nowrap">
+          <td class="tabular font-bold" style="color:var(--text-muted)">${formatShortDate(t.date)}</td>
+          <td class="bold">${t.name}</td>
+          <td class="tabular heavy text-right">${formatMoney(t.amount)}</td>
+          <td>${t.category}</td>
+          <td>${accDisplay}</td>
+          <td><span class="badge ${t.necessary === 'necessary' ? 'badge-nec' : 'badge-non'}">${t.necessary === 'necessary' ? '必要' : '非必要'}</span></td>
+          <td style="color:var(--text-muted)">${tag}</td>
+          <td class="text-center">${t.receipt ? `<button onclick="viewReceipt('${t.receipt}')" class="text-xs font-bold">📸</button>` : '-'}</td>
+          <td style="color:var(--text-muted)">${t.note || ''}</td>
+          <td class="text-center"><span class="text-xs font-semibold" style="color:var(--text-muted)"><button onclick="openTxEditModal('${t.id}')">編</button> ｜ <button onclick="deleteTransaction('${t.id}')">刪</button></span></td>
+        </tr>`;
+    }).join('') || '<tr><td colspan="10" class="text-center py-6 text-xs font-semibold" style="color:var(--text-muted)">尚無明細紀錄</td></tr>';
   }
 }
 
@@ -2244,7 +2261,6 @@ function isExcludedFromDailyExpense(t) {
   return false;
 }
 
-// 當月預算控制：固定只算純日常花費
 function calcMonthSpent() {
   const cm = currentMonthStr();
   return data.transactions
@@ -2339,7 +2355,7 @@ function renderDashboard() {
   accDiv.innerHTML = twdCards + fxCards;
 }
 
-/* ==================== 投資部位（移除鎖頭，手動顯示小標籤） ==================== */
+/* ==================== 投資部位（已移除手動標籤，總市值移至標題） ==================== */
 function setStocksViewMode(mode) { data.stocksViewMode = mode; saveData(); renderInvestments(); }
 function setFundsViewMode(mode) { data.fundsViewMode = mode; saveData(); renderInvestments(); }
 
@@ -2371,14 +2387,14 @@ function renderInvestments() {
     let yld = data.stockYields[s.symbol] || 0;
     if (yld === 0 && mv > 0 && s.recentOneYearDividend > 0) yld = (s.recentOneYearDividend / mv) * 100;
     if (shares > 0) estTotalYearlyDividend += (yld > 0 ? mv * (yld / 100) : s.recentOneYearDividend);
-    return { symbol: s.symbol, isManual, shares, avgCost: shares > 0 ? costTotal / shares : 0, price, mv, pl, yld };
+    return { symbol: s.symbol, shares, avgCost: shares > 0 ? costTotal / shares : 0, price, mv, pl, yld };
   });
 
   if (sIsCard) {
     document.getElementById('stocksCardView').innerHTML = processedStocks.map(s => `
       <div class="pill p-3.5 space-y-1.5 text-xs ${s.shares === 0 ? 'opacity-40' : ''}">
         <div class="flex justify-between items-center">
-         </div>
+          <div class="bold text-sm">${s.symbol}</div>
           <button onclick="openHoldingEditModal('${s.symbol}', '股票')" class="text-xs font-semibold" style="color:var(--text-muted)">設定</button>
         </div>
         <div class="flex justify-between items-center tabular"><span class="heavy text-base">${formatMoney(s.mv)}</span><div>${formatPLHtml(s.pl)}</div></div>
@@ -2387,7 +2403,7 @@ function renderInvestments() {
   } else {
     document.getElementById('stocksTableBody').innerHTML = processedStocks.map(s => `
       <tr class="whitespace-nowrap ${s.shares === 0 ? 'opacity-40' : ''}">
-        <td class="bold">}</td>
+        <td class="bold">${s.symbol}</td>
         <td class="tabular text-right">${s.shares.toLocaleString()}</td>
         <td class="tabular text-right">${s.avgCost.toFixed(2)}</td>
         <td class="tabular text-right">${s.price.toFixed(2)}</td>
@@ -2416,14 +2432,14 @@ function renderInvestments() {
     const rate = getCurrencyRate(f.currency, data.fundRates[f.name]);
     const mv = units * price * rate; totalFundMv += mv;
     const pl = units === 0 ? (f.totalSoldIncome + f.totalDividend - f.totalBoughtCost) : (mv - costTotal);
-    return { name: f.name, currency: f.currency, isManual, units, avgCost: units > 0 ? costTotal / units : 0, price, rate, mv, pl };
+    return { name: f.name, currency: f.currency, units, avgCost: units > 0 ? costTotal / units : 0, price, rate, mv, pl };
   });
 
   if (fIsCard) {
     document.getElementById('fundsCardView').innerHTML = processedFunds.map(f => `
       <div class="pill p-3.5 space-y-1.5 text-xs ${f.units === 0 ? 'opacity-40' : ''}">
         <div class="flex justify-between items-center">
-          <div class="bold text-sm">${f.name} <span class="badge-closed ml-1">${f.currency}</span> </div>
+          <div class="bold text-sm">${f.name} <span class="badge-closed ml-1">${f.currency}</span></div>
           <button onclick="openHoldingEditModal('${f.name}', '基金')" class="text-xs font-semibold" style="color:var(--text-muted)">設定</button>
         </div>
         <div class="flex justify-between items-center tabular"><span class="heavy text-base">${formatMoney(f.mv)}</span><div>${formatPLHtml(f.pl)}</div></div>
@@ -2432,7 +2448,7 @@ function renderInvestments() {
   } else {
     document.getElementById('fundsTableBody').innerHTML = processedFunds.map(f => `
       <tr class="whitespace-nowrap ${f.units === 0 ? 'opacity-40' : ''}">
-        <td class="bold">${f.name} ${f.isManual ? '<span class="badge-closed ml-1">手動</span>' : ''}</td>
+        <td class="bold">${f.name}</td>
         <td>${f.currency}</td>
         <td class="tabular text-right">${f.units.toFixed(2)}</td>
         <td class="tabular text-right">${f.avgCost.toFixed(2)}</td>
@@ -2691,7 +2707,7 @@ function deleteStockTransaction(id) {
   saveData(); renderStockTransactions(); renderInvestments(); renderDashboard(); renderTransactions(); renderTitheCard();
 }
 
-/* ==================== 帳戶管理（銀行＋外幣皆可拖曳排序） ==================== */
+/* ==================== 帳戶管理 ==================== */
 function openAccountEditModal() {
   const container = document.getElementById('accountEditFields');
   container.innerHTML = (data.accountList || DEFAULT_ACCOUNTS).map((name, idx) => `
@@ -2766,7 +2782,7 @@ function saveAccounts() {
   saveData(); closeModal('accountModal'); populateAllAccountSelects(); renderDashboard();
 }
 
-/* ==================== 財政部電子發票 CSV 匯入（對齊長表格格式） ==================== */
+/* ==================== 財政部電子發票 CSV 匯入 ==================== */
 function importInvoiceCSV(event) {
   const file = event.target.files[0];
   if (!file) return;
