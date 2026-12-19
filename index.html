@@ -14,6 +14,7 @@
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
+  <!-- 引入 PDF.js 用於本地端解鎖並解析證券對帳單 PDF -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 </head>
 <body>
@@ -66,12 +67,12 @@
       <div class="card p-5">
         <div class="flex items-center justify-between mb-3">
           <h2 class="bold text-base">帳戶餘額</h2>
-          <button onclick="openAccountEditModal()" class="btn text-xs px-3 py-1.5">調整 / 新增帳戶</button>
+          <button onclick="openAccountEditModal()" class="btn text-xs px-3 py-1.5 rounded-xl">調整 / 新增帳戶</button>
         </div>
         <div id="accountsOverview" class="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-2"></div>
       </div>
 
-      <!-- 當月預算控制 -->
+      <!-- 當月預算控制（固定計算純日常花費） -->
       <div class="card p-5 space-y-4">
         <div class="flex items-center justify-between">
           <h2 class="bold text-base">當月預算控制</h2>
@@ -99,7 +100,7 @@
         </div>
       </div>
 
-      <!-- 本月金流摘要 -->
+      <!-- 本月金流摘要（純日常 / 含投資 開關，收入與支出同步連動） -->
       <div class="card p-5">
         <div class="flex items-center justify-between mb-3">
           <h2 class="bold text-base">本月金流摘要</h2>
@@ -121,15 +122,15 @@
         </div>
       </div>
 
-      <!-- 萬用比例計算機 -->
+      <!-- 萬用比例計算機（可收合） -->
       <div class="card p-5 space-y-3">
         <div class="flex items-center justify-between gap-2">
           <button onclick="toggleDashCalc()" class="flex items-center gap-1.5 bold text-base text-left">
             <span id="dashCalcArrow">▶</span> 比例計算機
           </button>
           <div class="flex items-center gap-2 shrink-0">
-            <button onclick="openCalcPresetModal()" class="btn text-xs px-3 py-1.5">管理項目</button>
-            <button onclick="applyCalcToTx()" class="btn text-xs px-3 py-1.5">帶入記帳</button>
+            <button onclick="openCalcPresetModal()" class="btn text-xs px-3 py-1.5 rounded-xl">管理項目</button>
+            <button onclick="applyCalcToTx()" class="btn text-xs px-3 py-1.5 rounded-xl">帶入記帳</button>
           </div>
         </div>
         <div id="dashCalcBody" class="hidden pt-1">
@@ -149,7 +150,6 @@
           </div>
         </div>
       </div>
-    </section>
 
     <!-- 記帳 -->
     <section id="tab-transactions" class="tab-content space-y-4">
@@ -245,15 +245,15 @@
         <div class="flex items-center justify-between mb-3 flex-wrap gap-2">
           <h2 class="bold text-base">帳務明細</h2>
           <div class="flex items-center gap-2">
-            <div class="btn-capsule-group">
+            <div class="btn-capsule-group h-9 items-center">
               <button id="txRange_month" onclick="setTxFilterRange('month')" class="btn-capsule-item active">本月</button>
               <button id="txRange_all" onclick="setTxFilterRange('all')" class="btn-capsule-item">全部</button>
             </div>
-            <div class="btn-capsule-group">
+            <div class="btn-capsule-group h-9 items-center">
               <button id="txView_card" onclick="setTxViewMode('card')" class="btn-capsule-item active">卡片</button>
               <button id="txView_table" onclick="setTxViewMode('table')" class="btn-capsule-item">表格</button>
             </div>
-            <button onclick="resetTxFilters()" class="btn text-xs px-3 py-1.5 whitespace-nowrap">重置</button>
+            <button onclick="resetTxFilters()" class="btn text-xs px-3 py-1.5 h-9 rounded-xl whitespace-nowrap flex items-center">重置</button>
           </div>
         </div>
 
@@ -286,7 +286,7 @@
         
         <div class="flex items-center justify-between flex-wrap gap-2 mb-3">
           <div class="text-xs bold">小計：<span id="txSubtotal" class="tabular heavy text-sm">$0</span></div>
-          <div class="btn-capsule-group">
+          <div class="btn-capsule-group h-9 items-center">
             <button id="txSub_daily" onclick="setTxSubtotalMode(false)" class="btn-capsule-item active">純日常</button>
             <button id="txSub_invest" onclick="setTxSubtotalMode(true)" class="btn-capsule-item">含投資</button>
           </div>
@@ -342,16 +342,16 @@
       <!-- 股票區塊 -->
       <div class="card p-5">
         <div class="flex items-center justify-between mb-3 flex-wrap gap-2">
-          <h2 class="bold text-base">ETF / 股票 <span id="stocksTotalValue" class="tabular heavy text-sm ml-2" style="color:var(--text-muted)">$0</span></h2>
+          <h2 class="bold text-base flex items-baseline gap-2">ETF / 股票 <span class="text-xs font-semibold tabular" style="color:var(--text-muted)">總市值 <span id="stocksTotalValue">$0</span></span></h2>
           <div class="flex items-center gap-2 flex-wrap">
-            <div class="btn-capsule-group">
+            <div class="btn-capsule-group h-9 items-center">
               <button id="stocksView_card" onclick="setStocksViewMode('card')" class="btn-capsule-item">卡片</button>
               <button id="stocksView_table" onclick="setStocksViewMode('table')" class="btn-capsule-item active">表格</button>
             </div>
             <label class="flex items-center gap-1 text-xs font-bold cursor-pointer select-none" style="color:var(--text-muted)">
               <input type="checkbox" id="showClosedStocksCheck" onchange="toggleShowClosedStocks(this.checked)" /> 顯示已結清
             </label>
-            <select id="stocksSortOrder" class="input text-xs py-1 px-2.5 w-auto" onchange="onStockSortChange(this.value)">
+            <select id="stocksSortOrder" class="input text-xs py-1 px-2.5 h-9 w-auto rounded-xl" onchange="onStockSortChange(this.value)">
               <option value="custom">預設排序</option>
               <option value="name_asc">名稱 (A ➔ Z)</option>
               <option value="name_desc">名稱 (Z ➔ A)</option>
@@ -380,21 +380,22 @@
             <tbody id="stocksTableBody"></tbody>
           </table>
         </div>
+        <p class="text-xs bold mt-3">總市值 <span id="stocksTotalValue" class="tabular heavy">$0</span></p>
       </div>
 
       <!-- 基金區塊 -->
       <div class="card p-5">
         <div class="flex items-center justify-between mb-3 flex-wrap gap-2">
-          <h2 class="bold text-base">基金 <span id="fundsTotalValue" class="tabular heavy text-sm ml-2" style="color:var(--text-muted)">$0</span></h2>
+          <h2 class="bold text-base flex items-baseline gap-2">基金 <span class="text-xs font-semibold tabular" style="color:var(--text-muted)">總市值 <span id="fundsTotalValue">$0</span></span></h2>
           <div class="flex items-center gap-2 flex-wrap">
-            <div class="btn-capsule-group">
+            <div class="btn-capsule-group h-9 items-center">
               <button id="fundsView_card" onclick="setFundsViewMode('card')" class="btn-capsule-item">卡片</button>
               <button id="fundsView_table" onclick="setFundsViewMode('table')" class="btn-capsule-item active">表格</button>
             </div>
             <label class="flex items-center gap-1 text-xs font-bold cursor-pointer select-none" style="color:var(--text-muted)">
               <input type="checkbox" id="showClosedFundsCheck" onchange="toggleShowClosedFunds(this.checked)" /> 顯示已結清
             </label>
-            <select id="fundsSortOrder" class="input text-xs py-1 px-2.5 w-auto" onchange="onFundSortChange(this.value)">
+            <select id="fundsSortOrder" class="input text-xs py-1 px-2.5 h-9 w-auto rounded-xl" onchange="onFundSortChange(this.value)">
               <option value="custom">預設排序</option>
               <option value="name_asc">名稱 (A ➔ Z)</option>
               <option value="name_desc">名稱 (Z ➔ A)</option>
@@ -423,7 +424,7 @@
             </thead>
             <tbody id="fundsTableBody"></tbody>
           </table>
-        </div>
+        </div>       
       </div>
     </section>
 
@@ -507,15 +508,15 @@
         <div class="flex items-center justify-between mb-3 flex-wrap gap-2">
           <h2 class="bold text-base">交易流水帳</h2>
           <div class="flex items-center gap-2">
-            <div class="btn-capsule-group">
+            <div class="btn-capsule-group h-9 items-center">
               <button id="stxRange_month" onclick="setStxFilterRange('month')" class="btn-capsule-item active">本月</button>
               <button id="stxRange_all" onclick="setStxFilterRange('all')" class="btn-capsule-item">全部</button>
             </div>
-            <div class="btn-capsule-group">
+            <div class="btn-capsule-group h-9 items-center">
               <button id="stxView_card" onclick="setStxViewMode('card')" class="btn-capsule-item">卡片</button>
               <button id="stxView_table" onclick="setStxViewMode('table')" class="btn-capsule-item active">表格</button>
             </div>
-            <button onclick="resetStxFilters()" class="btn text-xs px-3 py-1.5 whitespace-nowrap">重置</button>
+            <button onclick="resetStxFilters()" class="btn text-xs px-3 py-1.5 h-9 rounded-xl whitespace-nowrap flex items-center">重置</button>
           </div>
         </div>
 
@@ -556,7 +557,7 @@
                 <th class="px-3 text-right">手續費/匯費</th>
                 <th class="px-3 text-right">證交稅</th>
                 <th class="px-3 text-right">實扣/實收</th>
-                <th class="px-3 text-right">累積股數</th>
+		<th class="px-3 text-right">累積股數</th>
                 <th class="px-3 text-center">操作</th>
               </tr>
             </thead>
@@ -680,7 +681,7 @@
       <div class="card p-5">
         <div class="flex items-center justify-between mb-3">
           <h2 class="bold text-base">歷史換匯紀錄</h2>
-          <div class="btn-capsule-group">
+          <div class="btn-capsule-group h-9 items-center">
             <button id="fxView_card" onclick="setFxViewMode('card')" class="btn-capsule-item active">卡片</button>
             <button id="fxView_table" onclick="setFxViewMode('table')" class="btn-capsule-item">表格</button>
           </div>
@@ -708,14 +709,14 @@
 
     <!-- 專案 -->
     <section id="tab-fixed" class="tab-content space-y-4">
-      <!-- 1. 接案追蹤 -->
+      <!-- 1. 接案追蹤（標題列與特殊專案對齊；搜尋與排序同一行） -->
       <div class="card p-5 space-y-3">
         <div class="flex items-center justify-between flex-wrap gap-2">
           <button onclick="toggleSection('freelance')" class="flex items-center gap-1.5 bold text-base text-left">
             <span id="freelanceArrow">▼</span> 接案追蹤
           </button>
           <div class="flex items-center gap-2">
-            <button onclick="openFreelanceCatModal()" class="btn text-xs px-3 action-h9">類別</button>
+            <button onclick="openFreelanceCatModal()" class="btn text-xs px-3 h-9 rounded-xl">類別</button>
             <div class="btn-capsule-group action-h9 p-1">
               <button id="flView_card" onclick="setFreelanceViewMode('card')" class="btn-capsule-item h-full flex items-center active">卡片</button>
               <button id="flView_table" onclick="setFreelanceViewMode('table')" class="btn-capsule-item h-full flex items-center">表格</button>
@@ -848,12 +849,12 @@
         </div>
       </div>
 
-      <!-- 5. 什一奉獻 -->
-      <div class="card p-5 space-y-3" id="titheCardSection">
-        <div class="flex items-center justify-between">
+      <!-- 5. 什一奉獻（方案一：時間區間歸零法） -->
+      <div class="flex items-center justify-between">
           <button onclick="toggleTitheSection()" class="flex items-center gap-1.5 bold text-base text-left">
             <span id="titheArrow">▼</span> 什一奉獻
           </button>
+        </div>
         </div>
         <div id="titheBody" class="space-y-3">
           <div class="pill p-4 flex items-center justify-between">
@@ -873,16 +874,17 @@
 
     <!-- 報表 -->
     <section id="tab-charts" class="tab-content space-y-6">
+      <!-- 資產快照折線圖 -->
       <div class="card p-5 space-y-3">
         <div class="flex items-center justify-between flex-wrap gap-2">
           <h2 class="bold text-base">資產走勢（每月快照）</h2>
           <div class="flex items-center gap-2">
-            <select id="snapshotMetricSelect" class="input text-xs py-1.5 px-3 h-9 w-auto rounded-full" onchange="renderAssetTrendChart()">
+            <select id="snapshotMetricSelect" class="input text-xs py-1.5 px-3 h-9 w-auto rounded-xl" onchange="renderAssetTrendChart()">
               <option value="netWorth">淨資產總額</option>
               <option value="totalCash">現金總額</option>
               <option value="totalInvest">投資總額</option>
             </select>
-            <button onclick="recordAssetSnapshot(true)" class="btn text-xs px-3 py-1.5 h-9 whitespace-nowrap">記錄今日快照</button>
+            <button onclick="recordAssetSnapshot(true)" class="btn text-xs px-3 py-1.5 h-9 rounded-xl whitespace-nowrap">記錄今日快照</button> whitespace-nowrap">記錄今日快照</button>
           </div>
         </div>
         <div class="w-full">
@@ -893,7 +895,7 @@
 
       <div class="card p-5 space-y-6">
         <div class="flex items-center justify-between flex-wrap gap-2">
-          <div class="btn-capsule-group">
+          <div class="btn-capsule-group h-9 items-center">
             <button id="chartRangeMonth" onclick="setChartTimeRange('month')" class="btn-capsule-item active">本月</button>
             <button id="chartRangeYear" onclick="setChartTimeRange('year')" class="btn-capsule-item">今年</button>
             <button id="chartRangeAll" onclick="setChartTimeRange('all')" class="btn-capsule-item">全部</button>
@@ -934,6 +936,7 @@
         </div>
       </div>
 
+      <!-- 匯入 / 匯出 4 顆輕量按鈕 -->
       <div class="card p-5">
         <div class="grid grid-cols-2 gap-3 max-w-md mx-auto">
           <label class="btn btn-secondary text-xs h-11 w-full cursor-pointer flex items-center justify-center m-0">
@@ -987,7 +990,9 @@
     </button>
   </nav>
 
-  <!-- 彈窗 -->
+  <!-- ==================== 彈窗 MODALS ==================== -->
+
+  <!-- 查看單據照片 -->
   <div id="receiptModal" class="modal-overlay hidden">
     <div class="modal text-center">
       <h3 class="text-base bold mb-3">單據 / 收據照片</h3>
@@ -1001,6 +1006,7 @@
     </div>
   </div>
 
+  <!-- 鏡頭掃描 QR Code -->
   <div id="scanModal" class="modal-overlay hidden">
     <div class="modal">
       <h3 class="text-base bold mb-2">相機掃描發票 / QR Code</h3>
@@ -1011,6 +1017,7 @@
     </div>
   </div>
 
+  <!-- 記錄什一奉獻彈窗（支援收據拍照） -->
   <div id="titheModal" class="modal-overlay hidden">
     <div class="modal">
       <h3 class="text-base bold mb-4">記錄奉獻</h3>
@@ -1049,6 +1056,7 @@
     </div>
   </div>
 
+  <!-- 萬用比例計算機管理彈窗 -->
   <div id="calcPresetModal" class="modal-overlay hidden">
     <div class="modal">
       <h3 class="text-base bold mb-3">比例項目管理</h3>
@@ -1067,6 +1075,7 @@
     </div>
   </div>
 
+  <!-- 編輯換匯紀錄彈窗 -->
   <div id="fxEditModal" class="modal-overlay hidden">
     <div class="modal">
       <h3 class="text-base bold mb-4">編輯換匯紀錄</h3>
@@ -1122,6 +1131,7 @@
     </div>
   </div>
 
+  <!-- 編輯帳務明細 -->
   <div id="txEditModal" class="modal-overlay hidden">
     <div class="modal">
       <h3 class="text-base bold mb-4">編輯帳務明細</h3>
@@ -1196,6 +1206,7 @@
     </div>
   </div>
 
+  <!-- 新增/編輯接案 -->
   <div id="freelanceModal" class="modal-overlay hidden">
     <div class="modal">
       <h3 class="text-base bold mb-4" id="freelanceModalTitle">新增接案</h3>
@@ -1257,6 +1268,7 @@
     </div>
   </div>
 
+  <!-- 接案工作類別管理彈窗 -->
   <div id="freelanceCatModal" class="modal-overlay hidden">
     <div class="modal">
       <div class="flex items-center justify-between mb-2">
@@ -1278,6 +1290,7 @@
     </div>
   </div>
 
+  <!-- 新增/編輯固定收支項目 -->
   <div id="fixedModal" class="modal-overlay hidden">
     <div class="modal">
       <h3 class="text-base bold mb-4" id="fixedModalTitle">新增固定收支項目</h3>
@@ -1290,7 +1303,7 @@
         <div>
           <div class="flex items-center justify-between mb-1">
             <label class="font-bold" style="color:var(--text-muted)">金額類型</label>
-            <div class="btn-capsule-group">
+            <div class="btn-capsule-group h-9 items-center">
               <button type="button" id="fixedSign_exp" onclick="setFixedSign('exp')" class="btn-capsule-item active">支出 (-)</button>
               <button type="button" id="fixedSign_inc" onclick="setFixedSign('inc')" class="btn-capsule-item">收入 (+)</button>
             </div>
@@ -1322,6 +1335,7 @@
     </div>
   </div>
 
+  <!-- 特殊專案快速記一筆彈窗 -->
   <div id="projectTxModal" class="modal-overlay hidden">
     <div class="modal">
       <h3 class="text-base bold mb-4">為專案記一筆支出</h3>
@@ -1363,6 +1377,7 @@
     </div>
   </div>
 
+  <!-- 新增/編輯特殊專案 -->
   <div id="projectModal" class="modal-overlay hidden">
     <div class="modal">
       <h3 class="text-base bold mb-4" id="projectModalTitle">新增專案</h3>
@@ -1395,6 +1410,7 @@
     </div>
   </div>
 
+  <!-- 數位信封彈窗 -->
   <div id="envelopeModal" class="modal-overlay hidden">
     <div class="modal">
       <h3 class="text-base bold mb-4" id="envelopeModalTitle">新增信封</h3>
@@ -1426,6 +1442,7 @@
     </div>
   </div>
 
+  <!-- 帳戶管理彈窗（新增在最上方；銀行與外幣皆支援拖曳排序） -->
   <div id="accountModal" class="modal-overlay hidden">
     <div class="modal">
       <div class="flex items-center justify-between mb-3">
@@ -1456,6 +1473,7 @@
     </div>
   </div>
 
+  <!-- 投資標的編輯（移除鎖頭，統一改為 自動計算 ｜ 手動輸入） -->
   <div id="holdingEditModal" class="modal-overlay hidden">
     <div class="modal">
       <h3 class="text-base bold mb-4">編輯標的設定</h3>
@@ -1523,6 +1541,7 @@
     </div>
   </div>
 
+  <!-- 投資交易流水編輯 -->
   <div id="stxEditModal" class="modal-overlay hidden">
     <div class="modal">
       <h3 class="text-base bold mb-4">編輯交易流水</h3>
@@ -1599,6 +1618,6 @@
     </div>
   </div>
 
-  <script src="./app.js?v=20261219-v2"></script>
+  <script src="./app.js?v=20261219"></script>
 </body>
 </html>

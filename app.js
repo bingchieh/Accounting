@@ -492,7 +492,7 @@ function renderCalcPresetList() {
       <span class="bold">${p.name} <span class="tabular opacity-70">(${p.pct}%)</span></span>
       <div class="flex items-center gap-1.5 font-semibold" style="color:var(--text-muted)">
         <button onclick="editCalcPreset('${p.id}')">編</button>
-        <span>｜</span>
+        <span class="opacity-40">|</span>
         <button onclick="deleteCalcPreset('${p.id}')">刪</button>
       </div>
     </div>
@@ -969,7 +969,7 @@ function renderFxPage() {
             <span class="bold tabular">${formatShortDate(x.date)} ｜ 匯率 ${(x.rate || 0).toFixed(decimals)}</span>
             <div class="flex items-center gap-1.5 shrink-0 text-xs font-semibold" style="color:var(--text-muted)">
               <button onclick="openFxEdit('${x.id}')">編</button>
-              <span>｜</span>
+              <span class="opacity-40">|</span>
               <button onclick="deleteFxExchange('${x.id}')">刪</button>
             </div>
           </div>
@@ -993,7 +993,7 @@ function renderFxPage() {
           <td class="text-left" style="color:var(--text-muted)">${x.note || '-'}</td>
           <td class="text-center">
             <span class="text-xs font-semibold" style="color:var(--text-muted)">
-              <button onclick="openFxEdit('${x.id}')">編</button> ｜ <button onclick="deleteFxExchange('${x.id}')">刪</button>
+              <button onclick="openFxEdit('${x.id}')">編</button> <span class="opacity-40">|</span> <button onclick="deleteFxExchange('${x.id}')">刪</button>
             </span>
           </td>
         </tr>`;
@@ -1113,7 +1113,7 @@ function renderStockTransactions() {
   if (isCard) {
     document.getElementById('stxCardView').innerHTML = list.map(t => {
       const cumText = `累積股數：${Number(cumSharesById[t.id] || 0).toLocaleString()} 股`;
-      const noteLine = t.note ? `${cumText} ｜ ${t.note}` : cumText;
+      const noteLine = t.note ? `${t.note} <span class="opacity-40">|</span> ${cumText}` : cumText;
       return `
       <div class="pill p-3 space-y-1.5 text-xs">
         <div class="flex justify-between items-center">
@@ -1124,7 +1124,7 @@ function renderStockTransactions() {
           </div>
           <div class="flex items-center gap-1.5 font-semibold text-xs" style="color:var(--text-muted)">
             <button onclick="openStockTxEditModal('${t.id}')">編</button>
-            <span>｜</span>
+            <span class="opacity-40">|</span>
             <button onclick="deleteStockTransaction('${t.id}')">刪</button>
           </div>
         </div>
@@ -1132,7 +1132,7 @@ function renderStockTransactions() {
           <span>${t.shares} 股/單位 × $${t.price}</span>
           <strong class="bold text-sm" style="color:var(--text)">${formatMoney(t.totalCost !== undefined ? t.totalCost : t.total)}</strong>
         </div>
-        <div class="text-[11px] font-semibold" style="color:var(--text-muted)">備註：${noteLine}</div>
+        <div class="text-[11px] font-semibold" style="color:var(--text-muted)">備註 <span class="opacity-40">|</span> ${noteLine}</div>
       </div>`;
     }).join('') || '<p class="text-center py-6 text-xs font-semibold" style="color:var(--text-muted)">尚無交易紀錄</p>';
   } else {
@@ -1151,7 +1151,7 @@ function renderStockTransactions() {
         <td class="px-3 tabular text-right" style="color:var(--text-muted)">${Number(cumSharesById[t.id] || 0).toLocaleString()}</td>
         <td class="px-3 text-center">
           <span class="text-xs font-semibold" style="color:var(--text-muted)">
-            <button onclick="openStockTxEditModal('${t.id}')">編</button> ｜ <button onclick="deleteStockTransaction('${t.id}')">刪</button>
+            <button onclick="openStockTxEditModal('${t.id}')">編</button> <span class="opacity-40">|</span> <button onclick="deleteStockTransaction('${t.id}')">刪</button>
           </span>
         </td>
       </tr>
@@ -1305,7 +1305,24 @@ async function importBrokerImageAI(event) {
     });
 
     const json = await res.json();
+
+    if (!res.ok || json.error) {
+      const errMsg = json.error?.message || `HTTP ${res.status}`;
+      if (errMsg.toLowerCase().includes('api key')) {
+        safeSetItem('pf_gemini_api_key', '');
+      }
+      alert(`API 請求失敗：\n${errMsg}\n\n（若為 API Key 錯誤，已為你清除舊金鑰，請重新點擊再輸入一次）`);
+      event.target.value = '';
+      return;
+    }
+
     const rawReply = json?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    if (!rawReply.trim()) {
+      alert('AI 沒有回傳任何文字（可能是截圖太模糊、被安全機制過濾，或模型暫時無回應）。');
+      event.target.value = '';
+      return;
+    }
+
     const cleanedJson = rawReply.replace(/```json|```/g, '').trim();
     const parsed = JSON.parse(cleanedJson);
 
@@ -1709,7 +1726,7 @@ function renderFixedSection() {
               <div class="flex items-center gap-1.5 font-semibold text-xs" style="color:var(--text-muted)">
                 ${f.receipt ? `<button onclick="viewReceipt('${f.receipt}')" class="text-xs">📸</button>` : ''}
                 <button onclick="openFreelanceModal('${f.id}')">編</button>
-                <span>｜</span>
+                <span class="opacity-40">|</span>
                 <button onclick="deleteFreelance('${f.id}')">刪</button>
               </div>
             </div>
@@ -1728,7 +1745,7 @@ function renderFixedSection() {
           <td class="tabular">${formatShortDate(f.payDate || f.execDate)}</td>
           <td>${f.account}</td>
           <td class="text-center">${f.receipt ? `<button onclick="viewReceipt('${f.receipt}')" class="text-xs font-bold">📸</button>` : '-'}</td>
-          <td class="text-center"><span class="text-xs font-semibold" style="color:var(--text-muted)"><button onclick="openFreelanceModal('${f.id}')">編</button> ｜ <button onclick="deleteFreelance('${f.id}')">刪</button></span></td>
+          <td class="text-center"><span class="text-xs font-semibold" style="color:var(--text-muted)"><button onclick="openFreelanceModal('${f.id}')">編</button> <span class="opacity-40">|</span> <button onclick="deleteFreelance('${f.id}')">刪</button></span></td>
         </tr>`).join('') || '<tr><td colspan="9" class="text-center py-4 text-xs font-semibold" style="color:var(--text-muted)">尚無接案紀錄</td></tr>';
     }
   }
@@ -1756,9 +1773,9 @@ function renderFixedSection() {
         </div>
         <div class="flex items-center gap-1.5 font-semibold shrink-0" style="color:var(--text-muted)">
           <button onclick="applyFixed('${f.id}')" title="計入本月">＋</button>
-          <span>｜</span>
+          <span class="opacity-40">|</span>
           <button onclick="openFixedModal('${f.id}')">編</button>
-          <span>｜</span>
+          <span class="opacity-40">|</span>
           <button onclick="deleteFixed('${f.id}')">刪</button>
         </div>
       </div>`).join('') || '<p class="text-xs font-semibold text-center py-2" style="color:var(--text-muted)">尚無固定收支項目</p>';
@@ -1795,7 +1812,7 @@ function renderFixedSection() {
             <td class="tabular text-right">${formatMoney(p.budget)}</td>
             <td class="tabular text-right">${formatMoney(spent)}</td>
             <td class="tabular heavy text-right">${formatMoney(p.budget - spent)}</td>
-            <td class="text-center"><span class="text-xs font-semibold" style="color:var(--text-muted)"><button onclick="openProjectTxModal('${p.id}')" title="記一筆">＋</button> ｜ <button onclick="openProjectModal('${p.id}')">編</button> ｜ <button onclick="deleteProject('${p.id}')">刪</button></span></td>
+            <td class="text-center"><span class="text-xs font-semibold" style="color:var(--text-muted)"><button onclick="openProjectTxModal('${p.id}')" title="記一筆">＋</button> <span class="opacity-40">|</span> <button onclick="openProjectModal('${p.id}')">編</button> <span class="opacity-40">|</span> <button onclick="deleteProject('${p.id}')">刪</button></span></td>
           </tr>`;
       }).join('') || '<tr><td colspan="6" class="text-center py-4 text-xs font-semibold" style="color:var(--text-muted)">尚無專案項目</td></tr>';
     } else {
@@ -1807,9 +1824,9 @@ function renderFixedSection() {
               <div><span class="bold text-sm">${p.name}</span><span class="badge ${p.status === 'archived' ? 'badge-non' : 'badge-nec'} ml-2">${p.status === 'archived' ? '已結束' : '進行中'}</span></div>
               <div class="flex items-center gap-1.5 font-semibold" style="color:var(--text-muted)">
                 <button onclick="openProjectTxModal('${p.id}')" title="記一筆">＋</button>
-                <span>｜</span>
+                <span class="opacity-40">|</span>
                 <button onclick="openProjectModal('${p.id}')">編</button>
-                <span>｜</span>
+                <span class="opacity-40">|</span>
                 <button onclick="deleteProject('${p.id}')">刪</button>
               </div>
             </div>
@@ -1850,7 +1867,7 @@ function renderEnvelopes() {
       <div class="pill p-3 space-y-1.5">
         <div class="flex justify-between items-center">
           <div><span class="bold text-sm">${e.name}</span><span class="text-xs ml-1 font-semibold" style="color:var(--text-muted)">(${e.category || '未指定'})</span></div>
-          <div class="flex gap-1.5 text-xs font-semibold" style="color:var(--text-muted)"><button onclick="openEnvelopeModal('${e.id}')">編</button><span>｜</span><button onclick="deleteEnvelope('${e.id}')">刪</button></div>
+          <div class="flex gap-1.5 text-xs font-semibold" style="color:var(--text-muted)"><button onclick="openEnvelopeModal('${e.id}')">編</button><span class="opacity-40">|</span><button onclick="deleteEnvelope('${e.id}')">刪</button></div>
         </div>
         <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>
         <div class="flex justify-between text-xs tabular font-bold">
@@ -2209,7 +2226,7 @@ function renderTransactions() {
             <span>${accDisplay} · ${t.necessary === 'necessary' ? '必要' : '非必要'} ${tag ? `· ${tag}` : ''}</span>
             <div class="flex items-center gap-1.5 text-xs font-semibold">
               ${t.receipt ? `<button onclick="viewReceipt('${t.receipt}')" class="text-xs px-2 py-0.5 rounded-full border border-zinc-300 dark:border-zinc-700 font-bold">📸 查看</button>` : ''}
-              <button onclick="openTxEditModal('${t.id}')">編</button><span>｜</span><button onclick="deleteTransaction('${t.id}')">刪</button>
+              <button onclick="openTxEditModal('${t.id}')">編</button><span class="opacity-40">|</span><button onclick="deleteTransaction('${t.id}')">刪</button>
             </div>
           </div>
           ${t.note ? `<div class="text-[11px] font-semibold pt-0.5" style="color:var(--text-muted)">備註：${t.note}</div>` : ''}
@@ -2232,7 +2249,7 @@ function renderTransactions() {
           <td style="color:var(--text-muted)">${tag}</td>
           <td class="text-center">${t.receipt ? `<button onclick="viewReceipt('${t.receipt}')" class="text-xs font-bold">📸</button>` : '-'}</td>
           <td style="color:var(--text-muted)">${t.note || ''}</td>
-          <td class="text-center"><span class="text-xs font-semibold" style="color:var(--text-muted)"><button onclick="openTxEditModal('${t.id}')">編</button> ｜ <button onclick="deleteTransaction('${t.id}')">刪</button></span></td>
+          <td class="text-center"><span class="text-xs font-semibold" style="color:var(--text-muted)"><button onclick="openTxEditModal('${t.id}')">編</button> <span class="opacity-40">|</span> <button onclick="deleteTransaction('${t.id}')">刪</button></span></td>
         </tr>`;
     }).join('') || '<tr><td colspan="10" class="text-center py-6 text-xs font-semibold" style="color:var(--text-muted)">尚無明細紀錄</td></tr>';
   }
