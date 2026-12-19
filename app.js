@@ -2,10 +2,6 @@ const memoryStore = {};
 let storageAvailable = false;
 let html5QrCode = null;
 
-if (typeof pdfjsLib !== 'undefined') {
-  pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
-}
-
 const DEFAULT_FX_ORDER = ['USD', 'JPY', 'CNY', 'KRW', 'EUR', 'GBP'];
 const FX_SYMBOLS = { USD: '$', JPY: '¥', CNY: '¥', KRW: '₩', EUR: '€', GBP: '£' };
 const FX_NAMES = { USD: '美金', JPY: '日幣', CNY: '人民幣', KRW: '韓元', EUR: '歐元', GBP: '英鎊' };
@@ -50,8 +46,8 @@ function updateStorageStatus() {
 
 const GRAY_PALETTE = ['#8C8C8C', '#595959', '#383838'];
 
-const DEFAULT_ACCOUNTS = ['中信', '國泰', '聯邦', '元大', '富邦莊敬', '富邦仁愛', '現金', '他人支付'];
-const DEFAULT_FREELANCE_CATS = ['演唱會攝影', '平面攝影', '動態錄影', '視訊執行', '剪輯後製', '社群', '其他'];
+const DEFAULT_ACCOUNTS = ['現金', '主要銀行', '薪轉銀行', '證券交割戶', '信用卡', '他人支付'];
+const DEFAULT_FREELANCE_CATS = ['設計', '攝影', '剪輯', '文案', '顧問', '其他'];
 const DEFAULT_CALC_PRESETS = [
   { id: 'c1', name: '什一奉獻', pct: 10 },
   { id: 'c2', name: '孝親費', pct: 10 },
@@ -1159,116 +1155,6 @@ function renderStockTransactions() {
   }
 }
 
-/* ==================== PDF 對帳單匯入 ==================== */
-async function importBrokerPDF(event) {
-  const file = event.target.files[0];
-  if (!file) return;
-  if (typeof pdfjsLib === 'undefined') {
-    alert('PDF 解析套件尚未載入，請檢查網路連線後重試');
-    event.target.value = '';
-    return;
-  }
-
-  const buffer = await file.arrayBuffer();
-  let pdfDoc = null;
-
-  try {
-    pdfDoc = await pdfjsLib.getDocument({ data: buffer }).promise;
-  } catch (err) {
-    if (err.name === 'PasswordException') {
-      const rawPwd = prompt('此 PDF 已加密，請輸入解鎖密碼（通常為身分證字號）：');
-      if (!rawPwd) { event.target.value = ''; return; }
-      const cleanPwd = rawPwd.trim();
-      const candidates = [cleanPwd, cleanPwd.toUpperCase(), cleanPwd.toLowerCase()];
-      let unlocked = false;
-
-      for (const pwd of candidates) {
-        try {
-          pdfDoc = await pdfjsLib.getDocument({ data: buffer, password: pwd }).promise;
-          unlocked = true;
-          break;
-        } catch (e2) {}
-      }
-      if (!unlocked) {
-        alert('密碼錯誤，無法開啟 PDF。\n建議用手機打開後「列印 ➔ 另存為無密碼 PDF」，或改用旁邊的「匯入截圖 (AI)」！');
-        event.target.value = '';
-        return;
-      }
-    } else {
-      alert('無法讀取 PDF：' + err.message);
-      event.target.value = '';
-      return;
-    }
-  }
-
-  let fullText = '';
-  for (let p = 1; p <= pdfDoc.numPages; p++) {
-    const page = await pdfDoc.getPage(p);
-    const tc = await page.getTextContent();
-    fullText += tc.items.map(i => i.str).join(' ') + '\n';
-  }
-
-  const nameToCode = {};
-  const codeRegex = /\b([0-9]{4,6}[A-Z]?)\s+([\u4e00-\u9fa5A-Za-z0-9]+)/g;
-  let m;
-  while ((m = codeRegex.exec(fullText)) !== null) nameToCode[m[2]] = m[1];
-
-  const txRegex = /([\u4e00-\u9fa5A-Za-z0-9]+)\s+(集買|集賣|現買|現賣|買進|賣出)\s+([\d,]+)\s+([\d.]+)\s+([\d,]+)\s+([\d,]+)\s+([\d,]+)/g;
-  const parsed = [];
-  while ((m = txRegex.exec(fullText)) !== null) {
-    const rawName = m[1];
-    const typeStr = m[2].includes('賣') ? '賣出' : '買入';
-    const shares = parseFloat(m[3].replace(/,/g, '')) || 0;
-    const price = parseFloat(m[4].replace(/,/g, '')) || 0;
-    const total = parseFloat(m[5].replace(/,/g, '')) || 0;
-    const fee = parseFloat(m[6].replace(/,/g, '')) || 0;
-    const tax = parseFloat(m[7].replace(/,/g, '')) || 0;
-    const symbol = nameToCode[rawName] || rawName;
-    if (shares > 0 && total > 0) parsed.push({ symbol, rawName, type: typeStr, shares, price, total, fee, tax });
-  }
-
-  if (!parsed.length) {
-    alert('未偵測到標準的國泰證券買賣明細格式。');
-    event.target.value = '';
-    return;
-  }
-
-  const defaultAcc = document.getElementById('stxAccount')?.value || ((data.accountList || []).includes('國泰') ? '國泰' : data.accountList[0]);
-  const preview = parsed.map((p, i) => `${i + 1}. [${p.type}] ${p.symbol} ${p.shares}股 @${p.price} (手續費$${p.fee})`).join('\n');
-  if (!confirm(`偵測到 ${parsed.length} 筆交易（將入帳至「${defaultAcc}」）：\n\n${preview}\n\n是否確定匯入？`)) {
-    event.target.value = '';
-    return;
-  }
-
-  const date = document.getElementById('stxDate')?.value || todayStr();
-  parsed.forEach(p => {
-    const totalCost = p.type === '買入' ? (p.total + p.fee) : (p.total - p.fee - p.tax);
-    const linkedTxId = uid();
-    data.stockTransactions.push({
-      id: uid(), date, account: defaultAcc, assetType: '股票', type: p.type,
-      symbol: p.symbol, shares: p.shares, price: p.price, fee: p.fee, tax: p.tax,
-      total: p.total, totalCost, origNet: totalCost, accCur: 'TWD',
-      note: `PDF對帳單匯入 (${p.rawName})`, linkedTxId
-    });
-    const txAmt = p.type === '買入' ? -totalCost : totalCost;
-    data.accounts[defaultAcc] = (data.accounts[defaultAcc] || 0) + txAmt;
-    data.transactions.push({
-      id: linkedTxId, date, name: `${p.symbol}（${p.type}）`,
-      amount: txAmt, category: p.type === '買入' ? '投' : '折',
-      account: defaultAcc, necessary: 'necessary',
-      note: `${p.shares}股 @ ${p.price} TWD PDF匯入`, envelopeId: '', projectId: '', receipt: ''
-    });
-  });
-
-  saveData();
-  renderStockTransactions();
-  renderInvestments();
-  renderDashboard();
-  renderTransactions();
-  alert(`🎉 成功匯入 ${parsed.length} 筆證券交易！`);
-  event.target.value = '';
-}
-
 /* ==================== 對帳單截圖 AI 匯入 ==================== */
 async function importBrokerImageAI(event) {
   const file = event.target.files[0];
@@ -1287,7 +1173,8 @@ async function importBrokerImageAI(event) {
     const pureBase64 = base64Data.split(',')[1];
 
     const promptText = `這是一張台灣券商（如國泰證券）的對帳單截圖。請擷取所有「買賣交易明細」，並嚴格只回傳一個 JSON 陣列，不要有任何 Markdown 標記或其他文字。每個物件包含以下欄位：
-- symbol: 股票代號或名稱（字串，若有代號優先填代號）
+- date: 交易日期（格式 YYYY-MM-DD，若截圖上有民國年如 115/12/17 請換算成西元年 2026-12-17；若完全找不到日期則留空字串 ""）
+- symbol: 台灣股票/ETF代號（純數字或含英文字母，如 00713、00918、00919、2330。即使截圖上只寫中文簡稱如「元大台灣高息低波」，也請務必自動反推成正確代號）
 - rawName: 截圖上的原始中文股名
 - type: "買入" 或 "賣出"
 - shares: 股數（數字）
@@ -1332,19 +1219,20 @@ async function importBrokerImageAI(event) {
       return;
     }
 
-    const defaultAcc = document.getElementById('stxAccount')?.value || ((data.accountList || []).includes('國泰') ? '國泰' : data.accountList[0]);
-    const preview = parsed.map((p, i) => `${i + 1}. [${p.type}] ${p.symbol} ${p.shares}股 @${p.price} (手續費$${p.fee})`).join('\n');
+    const defaultAcc = document.getElementById('stxAccount')?.value || ((data.accountList || []).includes('證券交割戶') ? '證券交割戶' : data.accountList[0]);
+    const defaultDate = document.getElementById('stxDate')?.value || todayStr();
+    const preview = parsed.map((p, i) => `${i + 1}. [${p.date || defaultDate}] [${p.type}] ${p.symbol} ${p.shares}股 @${p.price} (手續費$${p.fee})`).join('\n');
     if (!confirm(`AI 辨識出 ${parsed.length} 筆交易（將入帳至「${defaultAcc}」）：\n\n${preview}\n\n是否確定匯入？`)) {
       event.target.value = '';
       return;
     }
 
-    const date = document.getElementById('stxDate')?.value || todayStr();
     parsed.forEach(p => {
+      const txDate = (p.date && /^\d{4}-\d{2}-\d{2}$/.test(p.date)) ? p.date : defaultDate;
       const totalCost = p.type === '買入' ? (p.total + p.fee) : (p.total - p.fee - p.tax);
       const linkedTxId = uid();
       data.stockTransactions.push({
-        id: uid(), date, account: defaultAcc, assetType: '股票', type: p.type,
+        id: uid(), date: txDate, account: defaultAcc, assetType: '股票', type: p.type,
         symbol: p.symbol, shares: p.shares, price: p.price, fee: p.fee, tax: p.tax,
         total: p.total, totalCost, origNet: totalCost, accCur: 'TWD',
         note: `截圖AI匯入 (${p.rawName || p.symbol})`, linkedTxId
@@ -1352,7 +1240,7 @@ async function importBrokerImageAI(event) {
       const txAmt = p.type === '買入' ? -totalCost : totalCost;
       data.accounts[defaultAcc] = (data.accounts[defaultAcc] || 0) + txAmt;
       data.transactions.push({
-        id: linkedTxId, date, name: `${p.symbol}（${p.type}）`,
+        id: linkedTxId, date: txDate, name: `${p.symbol}（${p.type}）`,
         amount: txAmt, category: p.type === '買入' ? '投' : '折',
         account: defaultAcc, necessary: 'necessary',
         note: `${p.shares}股 @ ${p.price} TWD 截圖AI匯入`, envelopeId: '', projectId: '', receipt: ''
@@ -1602,7 +1490,7 @@ function openFreelanceModal(id = null) {
     }
   } else {
     document.getElementById('freelanceName').value = '';
-    document.getElementById('freelanceCategorySelect').value = '平面攝影';
+    document.getElementById('freelanceCategorySelect').value = (data.freelanceCategories && data.freelanceCategories[0]) || '其他';
     document.getElementById('freelanceExecDate').value = todayStr();
     document.getElementById('freelancePayDate').value = '';
     document.getElementById('freelanceAmount').value = '';
