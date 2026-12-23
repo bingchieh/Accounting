@@ -436,6 +436,7 @@
               <span>🖼️</span> 匯入截圖 (AI)
               <input type="file" accept="image/*" class="hidden" onchange="importBrokerImageAI(event)" />
             </label>
+            <button onclick="resetGeminiApiKey()" class="btn text-xs px-3 py-1.5 rounded-xl">重設 Key</button>
           </div>
         </div>
         <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
@@ -445,7 +446,6 @@
           </div>
           <div>
             <label class="text-xs font-bold" style="color:var(--text-muted)">扣款 / 入帳帳戶</label>
-<button onclick="resetGeminiApiKey()" class="btn text-xs px-3 py-1.5 rounded-xl">重設 Key</button>
             <select id="stxAccount" class="input mt-1" onchange="calcStockInputs()"></select>
           </div>
           <div>
