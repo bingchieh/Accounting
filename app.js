@@ -1155,6 +1155,11 @@ function renderStockTransactions() {
 }
 
 /* ==================== 對帳單截圖 AI 匯入 ==================== */
+function resetGeminiApiKey() {
+  if (!confirm('確定要清除目前儲存的 Gemini API Key 嗎？\n下次點擊「匯入截圖 (AI)」時將重新詢問。')) return;
+  safeSetItem('pf_gemini_api_key', '');
+  alert('已清除 API Key！');
+}
 async function importBrokerImageAI(event) {
   const file = event.target.files[0];
   if (!file) return;
@@ -1865,7 +1870,9 @@ function renderCharts() {
   const sortedCatEntries = Object.entries(catMap).sort((a, b) => b[1] - a[1]);
   const catLabels = sortedCatEntries.map(e => e[0]); const catValues = sortedCatEntries.map(e => e[1]);
   const catTotal = catValues.reduce((s, v) => s + v, 0) || 1;
-
+const rawCatSum = catValues.reduce((s, v) => s + v, 0);
+  const chartExpEl = document.getElementById('chartTotalExpense');
+  if (chartExpEl) chartExpEl.textContent = formatMoney(rawCatSum);
   const sortedAccEntries = Object.entries(accMap).sort((a, b) => b[1] - a[1]);
   const accLabels = sortedAccEntries.map(e => e[0]); const accValues = sortedAccEntries.map(e => e[1]);
   const accTotal = accValues.reduce((s, v) => s + v, 0) || 1;
@@ -2091,7 +2098,10 @@ function renderTransactions() {
   if (arrowEl) arrowEl.textContent = data.txDateSortAsc ? '▲' : '▼';
 
   const subtotalList = data.txSubtotalIncludeInvest ? list : list.filter(t => t.category !== '投');
-  document.getElementById('txSubtotal').textContent = formatMoney(subtotalList.reduce((s, t) => s + t.amount, 0));
+  const subTotal = subtotalList.reduce((s, t) => s + t.amount, 0);
+  const subInc = subtotalList.filter(t => t.amount > 0).reduce((s, t) => s + t.amount, 0);
+  const subExp = subtotalList.filter(t => t.amount < 0).reduce((s, t) => s + Math.abs(t.amount), 0);
+  document.getElementById('txSubtotal').innerHTML = `${formatMoney(subTotal)} <span class="text-xs font-semibold ml-1.5" style="color:var(--text-muted)">（支：${formatMoney(subExp)} <span class="opacity-40">|</span> 收：${formatMoney(subInc)}）</span>`;
 
   const isCard = data.txViewMode === 'card';
   document.getElementById('txTableView').classList.toggle('hidden', isCard);
