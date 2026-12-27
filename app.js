@@ -459,7 +459,10 @@ function updateRatioCalc() {
   const pct = parseFloat(document.getElementById('calcPresetSelect')?.value) || 0;
   const result = amt * (pct / 100);
   const el = document.getElementById('calcResultDisplay');
-  if (el) el.textContent = formatMoney(result);
+  if (el) {
+    // 若有小數點（如手續費 1.89、證交稅 2.4），自動顯示最多 2 位小數；若為整數（如奉獻 1000）則不顯示多餘的 .00
+    el.textContent = '$' + result.toLocaleString('zh-TW', { maximumFractionDigits: 2 });
+  }
 }
 
 function applyCalcToTx() {
